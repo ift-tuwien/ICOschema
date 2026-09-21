@@ -21,7 +21,20 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["icoschema"]
-exclude = ["icoschema/v1/schema/generated/rust", "icoschema/v2/schema/generated/rust"]
+exclude = [
+  "icoschema/v1/schema/generated/rust",
+  "icoschema/v2/schema/generated/rust"
+]
 
 [tool.ruff]
 exclude = ["icoschema/*/schema/generated"]
+
+[tool.mypy]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+  "icoschema.v1.schema.generated.*",
+  "icoschema.v2.schema.generated.*",
+]
+ignore_errors = true
