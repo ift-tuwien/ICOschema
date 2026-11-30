@@ -109,9 +109,11 @@ spec = SourceSpec(
 with BundleWriter("measurement.hdf5", [spec]) as writer:    # several specs: several sources, one file
     source = writer["sth1"]
     source.append_row(timestamp=0, values=[2048.0], counter=0)  # microseconds since `start_time`
-    source.append(timestamps, [channel1_values], counters)      # or many rows at once
+    # To update multiple lines you can use something like:
+    #   source.append(timestamps, [channel1_values], counters)
     source.update(additional_data='{"dataloss": 0.0}')          # what is only known later
-    writer.add_file("report", pdf_bytes, mime="application/pdf")
+    # To attach a file to the bundle use `add_file`:
+    #   writer.add_file("report", pdf_bytes, mime="application/pdf")
 ```
 
 What is known before the first sample (sensors, conversions, ADC settings, start time, MACs) is written when the
