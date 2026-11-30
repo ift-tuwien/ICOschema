@@ -20,7 +20,7 @@ uv pip install matplotlib
 Other codebases should only import `Recording`/`DatasetBundle` from the top-level package:
 
 ```python
-from icoschema import Recording, DatasetBundle
+from icoschema.v1 import Recording, DatasetBundle
 
 import matplotlib.pyplot as plt
 
