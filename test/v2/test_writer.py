@@ -87,8 +87,8 @@ def test_several_sources_are_written_under_sources_with_their_own_clocks(tmp_pat
         path,
         [spec("sth1"), spec("sth2", channels=1, start_time="2026-11-14T10:00:00.250000", sth_mac="14-2D-41-D7-77-7E")],
     ) as writer:
-        writer["sth1"].append(*rows(50)[:2], rows(50)[2])
-        writer["sth2"].append(*rows(30, channels=1)[:2], rows(30, channels=1)[2])
+        writer["sth1"].append(*rows(50))
+        writer["sth2"].append(*rows(30, channels=1))
 
     with h5py.File(path) as f:
         assert list(f.attrs["sources"]) == ["sth1", "sth2"]

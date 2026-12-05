@@ -90,4 +90,4 @@ def test_the_namespace_does_not_leak_storage_internals() -> None:
     public = {name for name in dir(api) if not name.startswith("_")}
     assert not any(name in public for name in ("hdf5", "tdms", "h5py", "np", "pd"))
     with pytest.raises(AttributeError):
-        api.save_dataset_bundle  # noqa: B018
+        api.save_dataset_bundle  # type: ignore[attr-defined]  # noqa: B018

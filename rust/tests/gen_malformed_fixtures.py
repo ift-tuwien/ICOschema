@@ -33,7 +33,8 @@ with h5py.File(TARGET, "r+") as f:
 
 # the Python reader skips them by default and raises on request
 skipped = v2.DatasetBundle.from_hdf5(str(TARGET))
-assert sorted(skipped.computations) == ["rms/ch1"], sorted(skipped.computations)
+keys = sorted(skipped.computations)  # type: ignore[type-var]  # keys are always str at runtime
+assert keys == ["rms/ch1"], keys
 assert [step.node for step in skipped.steps] == ["rms"], [step.node for step in skipped.steps]
 try:
     v2.DatasetBundle.from_hdf5(str(TARGET), on_error="raise")
