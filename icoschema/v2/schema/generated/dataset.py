@@ -1,5 +1,4 @@
 # Auto generated from dataset.yaml by pythongen.py version: 0.0.1
-# Generation date: 2026-11-14T14:53:42
 # Schema: dataset
 #
 # id: dataset_schema
@@ -58,7 +57,7 @@ from rdflib import (
 
 from linkml_runtime.linkml_model.types import Float, Integer, String
 
-metamodel_version = "1.11.0"
+metamodel_version = "1.12.0"
 version = "2.0.0"
 
 # Namespaces

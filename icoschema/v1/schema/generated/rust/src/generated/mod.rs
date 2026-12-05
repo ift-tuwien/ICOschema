@@ -256,10 +256,13 @@ impl ::pyo3_stub_gen::PyStubType for SamplingFrequencySource {
 #[cfg_attr(feature = "pyo3", pyclass(subclass, get_all, set_all))]
 pub struct RecordingMetadata {
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub start_time: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub pre_metadata: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub post_metadata: Option<String>
 }
 #[cfg(feature = "pyo3")]
@@ -304,19 +307,26 @@ impl<'py> FromPyObject<'py> for Box<RecordingMetadata> {
 #[cfg_attr(feature = "pyo3", pyclass(subclass, get_all, set_all))]
 pub struct HardwareMetadata {
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub revision: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub adc_reference_voltage: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub adc_prescaler: Option<isize>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub adc_acquisition_time: Option<isize>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub adc_oversample_rate: Option<isize>,
     pub channel1_metadata: ChannelMetadata,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub channel2_metadata: Option<ChannelMetadata>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub channel3_metadata: Option<ChannelMetadata>
 }
 #[cfg(feature = "pyo3")]
@@ -365,6 +375,7 @@ impl<'py> FromPyObject<'py> for Box<HardwareMetadata> {
 pub struct ChannelMetadata {
     pub sensor: Sensor,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub compensations: Vec<CompensationOrSubtype>
 }
 #[cfg(feature = "pyo3")]
@@ -411,22 +422,31 @@ impl<'py> FromPyObject<'py> for Box<ChannelMetadata> {
 #[cfg_attr(feature = "pyo3", pyclass(subclass, get_all, set_all))]
 pub struct Sensor {
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub sensor_id: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub sensor_type: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub name: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub unit: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub dimension: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub phys_min: Option<f64>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub phys_max: Option<f64>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub volt_min: Option<f64>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub volt_max: Option<f64>
 }
 #[cfg(feature = "pyo3")]
@@ -789,6 +809,7 @@ pub struct PolynomialConversion {
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub coefficients: Vec<f64>,
     pub order: isize
 }
@@ -881,30 +902,35 @@ pub struct RecordingData {
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub timestamp: Vec<isize>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value_optional",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub counter: Option<Vec<isize>>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub channel1: Vec<f64>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value_optional",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub channel2: Option<Vec<f64>>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value_optional",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub channel3: Option<Vec<f64>>
 }
 #[cfg(feature = "pyo3")]
@@ -950,14 +976,19 @@ impl<'py> FromPyObject<'py> for Box<RecordingData> {
 pub struct Source {
     pub name: String,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub stu_id: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub sth_id: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub sampling_frequency: Option<f64>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub quality: Option<QualityChannel>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub additional_data: Option<String>,
     pub hardware_metadata: HardwareMetadata,
     pub recording_metadata: RecordingMetadata,
@@ -1019,7 +1050,13 @@ impl serde_utils::InlinedPair for Source {
         };
         let key_value = serde_value::to_value(k.clone())
             .map_err(|e| format!("unable to serialize key: {}", e))?;
-        map.insert(Value::String("name".into()), key_value);
+        // Only inject the inferred key if the inner map does not already carry it
+        // under its canonical name or any accepted alias. Injecting unconditionally
+        // would produce a duplicate field once serde resolves aliases.
+        let already_keyed = map.contains_key(&Value::String("name".into()));
+        if !already_keyed {
+            map.insert(Value::String("name".into()), key_value);
+        }
         let de          = Value::Map(map).into_deserializer();
         match serde_path_to_error::deserialize(de) {
             Ok(ok)  => Ok(ok),
@@ -1058,8 +1095,10 @@ pub struct QualityChannel {
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub values: Vec<f64>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub sampling_frequency: Option<f64>
 }
 #[cfg(feature = "pyo3")]
@@ -1108,6 +1147,7 @@ pub struct Recording {
         serialize_with = "serde_utils::serialize_inlined_dict_map"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "HashMap::is_empty"))]
     pub sources: HashMap<String, Source>
 }
 #[cfg(feature = "pyo3")]
@@ -1157,30 +1197,35 @@ pub struct PreprocessedRecording {
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub timestamp: Vec<isize>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub channel1: Vec<f64>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value_optional",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub channel2: Option<Vec<f64>>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value_optional",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub channel3: Option<Vec<f64>>,
     pub channel_sampling_frequency: f64,
     pub sampling_frequency_source: SamplingFrequencySource,
     pub fill_method: String,
     pub producer: String,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub source: Option<String>
 }
 #[cfg(feature = "pyo3")]
@@ -1230,23 +1275,30 @@ pub struct DerivedDataset {
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub values: Vec<f64>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub shape: Vec<isize>,
     pub dtype: String,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub unit: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub produced_by: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub produced_at: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub params: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub description: Option<String>
 }
 #[cfg(feature = "pyo3")]
@@ -1301,7 +1353,13 @@ impl serde_utils::InlinedPair for DerivedDataset {
         };
         let key_value = serde_value::to_value(k.clone())
             .map_err(|e| format!("unable to serialize key: {}", e))?;
-        map.insert(Value::String("key".into()), key_value);
+        // Only inject the inferred key if the inner map does not already carry it
+        // under its canonical name or any accepted alias. Injecting unconditionally
+        // would produce a duplicate field once serde resolves aliases.
+        let already_keyed = map.contains_key(&Value::String("key".into()));
+        if !already_keyed {
+            map.insert(Value::String("key".into()), key_value);
+        }
         let de          = Value::Map(map).into_deserializer();
         match serde_path_to_error::deserialize(de) {
             Ok(ok)  => Ok(ok),
@@ -1339,34 +1397,45 @@ pub struct ComputationStep {
     pub step_index: isize,
     pub producer: String,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub params: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub resolved_params: Option<String>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value_optional",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub inputs: Option<Vec<String>>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub status: Option<ComputationStatus>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub error: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub summary: Option<String>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_primitive_list_or_single_value_optional",
         serialize_with = "serde_utils::serialize_primitive_list_or_single_value_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub output_keys: Option<Vec<String>>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub started_at: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub duration_s: Option<f64>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub environment: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub source_node: Option<String>
 }
 #[cfg(feature = "pyo3")]
@@ -1421,7 +1490,13 @@ impl serde_utils::InlinedPair for ComputationStep {
         };
         let key_value = serde_value::to_value(k.clone())
             .map_err(|e| format!("unable to serialize key: {}", e))?;
-        map.insert(Value::String("node".into()), key_value);
+        // Only inject the inferred key if the inner map does not already carry it
+        // under its canonical name or any accepted alias. Injecting unconditionally
+        // would produce a duplicate field once serde resolves aliases.
+        let already_keyed = map.contains_key(&Value::String("node".into()));
+        if !already_keyed {
+            map.insert(Value::String("node".into()), key_value);
+        }
         let de          = Value::Map(map).into_deserializer();
         match serde_path_to_error::deserialize(de) {
             Ok(ok)  => Ok(ok),
@@ -1456,12 +1531,16 @@ impl serde_utils::InlinedPair for ComputationStep {
 #[cfg_attr(feature = "pyo3", pyclass(subclass, get_all, set_all))]
 pub struct Provenance {
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub source_format: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub source_format_version: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub reader: Option<String>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub writer: Option<String>
 }
 #[cfg(feature = "pyo3")]
@@ -1507,20 +1586,24 @@ impl<'py> FromPyObject<'py> for Box<Provenance> {
 pub struct DatasetBundle {
     pub recording: Recording,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub provenance: Option<Provenance>,
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub preprocessed_tables: Option<Vec<PreprocessedRecording>>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_inlined_dict_map_optional",
         serialize_with = "serde_utils::serialize_inlined_dict_map_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub computations: Option<HashMap<String, DerivedDataset>>,
     #[cfg_attr(feature = "serde", serde(
         deserialize_with = "serde_utils::deserialize_inlined_dict_list_optional",
         serialize_with = "serde_utils::serialize_inlined_dict_list_optional"
     ))]
     #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub steps: Option<Vec<ComputationStep>>
 }
 #[cfg(feature = "pyo3")]
@@ -1561,6 +1644,7 @@ impl<'py> FromPyObject<'py> for Box<DatasetBundle> {
         ))
     }
 }
+
 
 
 
