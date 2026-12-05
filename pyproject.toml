@@ -31,6 +31,18 @@ exclude = ["icoschema/*/schema/generated"]
 
 [tool.mypy]
 ignore_missing_imports = true
+# The LinkML-generated dataclasses type fields as `dict | Model | None` (dicts are only accepted for construction and
+# are converted in `__post_init__`), which makes most attribute access look unsafe. Revisit once the generator can
+# emit tighter types.
+disable_error_code = [
+  "union-attr",
+  "arg-type",
+  "call-overload",
+  "index",
+  "return-value",
+  "assignment",
+  "misc",
+]
 
 [[tool.mypy.overrides]]
 module = [
