@@ -38,6 +38,8 @@ import h5py
 import numpy as np
 import numpy.typing as npt
 
+from icoschema._durable import fsync_file
+
 from ..model.dataset_bundle import check_step
 from ..schema.generated.dataset import ComputationStep, SamplingFrequencySource
 from .attachments import _open
@@ -87,6 +89,7 @@ def _writable(path: str | os.PathLike[str], need: str) -> Iterator[tuple[h5py.Fi
         if STAGING_GROUP in f:
             del f[STAGING_GROUP]  # only a killed writer leaves it, and no other writer can be at work now
         yield f, spec
+    fsync_file(path)  # closed: what HDF5 wrote is on the disk when the function returns
 
 
 @contextmanager
@@ -186,13 +189,22 @@ def _derived_attrs(
 
 
 def _place(f: h5py.File, staged: str, target: str) -> None:
-    """Move the node at `staged` to `target`, replacing what is there, creating the groups above it."""
+    """Move the node at `staged` to `target`, replacing what is there, creating the groups above it. What is
+    replaced is moved into the staging group first (and removed with it), not deleted: until the new node is in
+    place, the old one is still in the file, and an exception while the new one is moved puts the old one back
+    (a process killed in between leaves the old node in the staging group, whose next cleaning removes it)."""
+    replaced = f"{staged}.replaced"
     if target in f:
-        del f[target]
-    parent = target.rpartition("/")[0]
-    if parent:
-        f.require_group(parent)
-    f.move(staged, target)
+        f.move(target, replaced)
+    try:
+        parent = target.rpartition("/")[0]
+        if parent:
+            f.require_group(parent)
+        f.move(staged, target)
+    except BaseException:
+        if replaced in f and target not in f:
+            f.move(replaced, target)
+        raise
     f.flush()
 
 

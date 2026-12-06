@@ -29,6 +29,9 @@ Without loading the samples (for long recordings, see doc/lazy-access.md):
         values = arrays.only_source().channel(1, 0, 100_000)
     icoschema.list_tree("any_file.hdf5", "/")               # the nodes of the file, one level at a time
 
+These (and `convert`, the attachment functions and the in-place writers) refuse an HDF5 file with a node whose
+values or target are outside the file (`icoschema.UnsafeFileError`), and read within `icoschema.Limits`.
+
 Converting a file of any schema version (or TDMS) to the latest one chunk by chunk (see doc/converting.md):
 
     icoschema.convert("old.tdms", "new.hdf5", progress=lambda done, total: ...)
@@ -50,6 +53,7 @@ from icoschema import v1, v2
 from icoschema._convert import compact, convert
 from icoschema._lazy import open_arrays, read_header
 from icoschema._read import read, schema_version_of_file
+from icoschema._safety import Limits, UnsafeFileError
 from icoschema._tree import NodeValues, TreeListing, TreeNode, list_tree, read_node
 
 # The latest schema version is the one whose names are imported here (and `LATEST` in _schemas.py).
@@ -90,12 +94,14 @@ __all__ = [
     "DerivedDataset",
     "FileHeader",
     "FormatVersion",
+    "Limits",
     "NodeValues",
     "PreprocessedRecording",
     "Recording",
     "SourceHeader",
     "TreeListing",
     "TreeNode",
+    "UnsafeFileError",
     "append_computation",
     "append_computation_chunks",
     "append_preprocessed",

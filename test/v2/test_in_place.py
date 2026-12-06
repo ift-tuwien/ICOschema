@@ -160,6 +160,25 @@ def test_an_exception_while_writing_leaves_the_file_as_it_was(tmp_path: Path, mo
     same_bundle(path, PACKETS)
 
 
+def test_a_failure_while_the_new_node_is_moved_in_keeps_the_old_one(tmp_path: Path, monkeypatch) -> None:
+    """Overwriting moves the old node aside instead of deleting it first, and back if the move fails."""
+    path = copy(tmp_path, PACKETS)
+    before = DatasetBundle.from_hdf5(path).computations["rms/ch1"].values
+    real_move = h5py.Group.move
+
+    def move(self, source, dest):
+        if source.startswith(f"/{STAGING_GROUP}/") and not source.endswith(".replaced"):
+            raise OSError("the move failed")
+        return real_move(self, source, dest)
+
+    monkeypatch.setattr(h5py.Group, "move", move)
+    with pytest.raises(OSError, match="the move failed"):
+        v2.append_computation(path, "rms/ch1", np.ones(5), overwrite=True)
+    monkeypatch.undo()
+    assert DatasetBundle.from_hdf5(path).computations["rms/ch1"].values == before
+    same_bundle(path, PACKETS)
+
+
 # ── append_computation_chunks ────────────────────────────────────────────────
 
 
@@ -613,10 +632,59 @@ def test_files_of_schema_version_1_are_refused(tmp_path: Path) -> None:
 
 
 def test_an_open_reader_blocks_a_write_instead_of_seeing_it(tmp_path: Path) -> None:
+    """In one process (h5py refuses to open a file for writing that it has open for reading)."""
     path = copy(tmp_path, PACKETS)
     with v2.open_arrays(path), pytest.raises(OSError):
         v2.append_computation(path, "x", np.ones(2))
     same_bundle(path, PACKETS)
+
+
+_HOLD_OPEN = textwrap.dedent(
+    """
+    import sys
+    from icoschema import v2
+
+    if sys.argv[2] == "read":
+        with v2.open_arrays(sys.argv[1]):
+            print("open", flush=True)
+            sys.stdin.readline()
+    else:
+        import numpy as np
+        def frames():
+            print("open", flush=True)
+            sys.stdin.readline()
+            yield np.ones((2, 2))
+        v2.append_computation_chunks(sys.argv[1], "held", frames())
+    """
+)
+
+
+@pytest.mark.skipif(os.environ.get("HDF5_USE_FILE_LOCKING", "").upper() == "FALSE", reason="file locking is off")
+@pytest.mark.parametrize("holder", ["read", "write"])
+def test_another_process_that_has_the_file_open_blocks_a_write(tmp_path: Path, holder: str) -> None:
+    """HDF5's file locking between processes: a reader or a writer in another process makes a write fail
+    with `OSError` instead of changing the file under it (a writer also makes a read fail)."""
+    path = copy(tmp_path, PACKETS)
+    child = subprocess.Popen(
+        [sys.executable, "-c", _HOLD_OPEN, path, holder],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert child.stdout is not None and child.stdout.readline().strip() == "open"
+        with pytest.raises(OSError):
+            v2.append_computation(path, "x", np.ones(2))
+        if holder == "write":
+            with pytest.raises(OSError):
+                v2.read_header(path)
+    finally:
+        assert child.stdin is not None
+        child.stdin.write("\n")
+        child.stdin.flush()
+        assert child.wait(timeout=60) == 0
+    assert ("held" in DatasetBundle.from_hdf5(path).computations) == (holder == "write")
+    assert "x" not in DatasetBundle.from_hdf5(path).computations
 
 
 # ── a process killed while writing ───────────────────────────────────────────

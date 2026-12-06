@@ -304,7 +304,9 @@ class FileHeader:
     file without one) and `schema_version` the schema version the file is of (a TDMS file without a format
     version counts as 1). `computations`, `steps`, `pictures` and `files` are empty for a file without them;
     `preserved_nodes` are the paths of nodes this package has no model for (kept by `DatasetBundle`, not
-    interpreted)."""
+    interpreted). `skipped_attributes` lists the attributes `read_header` did not read because they are larger
+    than `Limits.max_attribute_bytes` (`"<node>@<name>"`; a field one of them would give is `None`), and the
+    attributes beyond `Limits.max_attributes` of a node (`"<node>@..."`); it is empty for most files."""
 
     path: str
     file_size: int
@@ -318,6 +320,7 @@ class FileHeader:
     pictures: tuple[PictureHeader, ...] = ()
     files: tuple[EmbeddedFileHeader, ...] = ()
     preserved_nodes: tuple[str, ...] = ()
+    skipped_attributes: tuple[str, ...] = ()
 
     def source(self, name: str) -> SourceHeader:
         """The source `name`. Raises `KeyError` if there is none of that name."""

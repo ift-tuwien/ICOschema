@@ -25,12 +25,19 @@ import dataclasses
 import json
 import os
 from collections.abc import Callable, Iterator, Mapping
-from types import TracebackType
+from types import SimpleNamespace, TracebackType
 from typing import Any, Literal, Self
 
 import h5py
 import numpy as np
 
+from icoschema._safety import (
+    DEFAULT_LIMITS,
+    AttributeReader,
+    CappedAttributes,
+    Limits,
+    open_hdf5,
+)
 from icoschema._version import software_id
 
 from ..model.attachments import DEFAULT_MIME
@@ -123,12 +130,16 @@ def _length(ds: h5py.Dataset) -> int:
     return int(shape[0]) if shape else 0
 
 
-def attributes_of(obj: h5py.HLObject) -> dict[str, Any]:
-    """The attributes of `obj` as JSON-safe values (`None` for one that can't be read)."""
+def attributes_of(attrs: CappedAttributes, max_attributes: int | None = None) -> dict[str, Any]:
+    """The attributes `attrs` (of a node) as JSON-safe values (`None` for one that can't be read or is larger
+    than the limit of `attrs`), at most `max_attributes` of them (`None`: all)."""
     result: dict[str, Any] = {}
-    for name in obj.attrs:
+    for count, name in enumerate(attrs):
+        if max_attributes is not None and count >= max_attributes:
+            attrs.skip_rest(count)
+            break
         try:
-            result[str(name)] = json_safe(obj.attrs[name])
+            result[str(name)] = json_safe(attrs[name]) if name in attrs else None
         except Exception:  # noqa: BLE001 -- an HDF5 type numpy can't hold: unknown
             result[str(name)] = None
     return result
@@ -465,6 +476,7 @@ class ArrayDataset:
     def __init__(self, header: DatasetHeader, dataset: h5py.Dataset) -> None:
         self.header = header
         self.dataset = dataset
+        self._closed: Callable[[], bool] = lambda: False  # set by the `ArrayFile` it belongs to
 
     @property
     def key(self) -> str:
@@ -484,7 +496,9 @@ class ArrayDataset:
 
     def read(self, start: int = 0, stop: int | None = None) -> np.ndarray:
         """Entries `start` to `stop` of the first axis (all other axes whole); a scalar dataset as a 0-d array,
-        whatever `start`/`stop` say."""
+        whatever `start`/`stop` say. Raises `ValueError` once its `ArrayFile` is closed."""
+        if self._closed():
+            raise ValueError("the file is closed")
         if self.dataset.shape is None:  # an empty (null) dataspace
             return np.empty(0, dtype=self.dataset.dtype)
         if self.dataset.ndim == 0:
@@ -500,7 +514,8 @@ class ArrayDataset:
 
 class ArrayFile:
     """An open file for lazy reads: its `header`, its `sources` (by name) and its `computations` (by key).
-    Use it as a context manager (or call `close`); nothing can be read after it is closed."""
+    Use it as a context manager (or call `close`); nothing can be read after it is closed (a read raises
+    `ValueError`)."""
 
     def __init__(
         self,
@@ -514,6 +529,23 @@ class ArrayFile:
         self.computations: dict[str, ArrayDataset] = dict(computations or {})
         self._on_close = on_close
         self._closed = False
+        # every read checks that the file is still open (HDF5 would fail with an opaque error, TDMS read on)
+        for item in self.sources.values():
+            item.column_reader = self._guarded(item.column_reader)
+            if item.quality_reader is not None:
+                item.quality_reader = self._guarded(item.quality_reader)
+            if item.preprocessed is not None:
+                item.preprocessed.column_reader = self._guarded(item.preprocessed.column_reader)
+        for dataset in self.computations.values():
+            dataset._closed = lambda: self._closed
+
+    def _guarded(self, read: Callable[..., np.ndarray]) -> Callable[..., np.ndarray]:
+        def guarded(*args: Any) -> np.ndarray:
+            if self._closed:
+                raise ValueError("the file is closed")
+            return read(*args)
+
+        return guarded
 
     @property
     def path(self) -> str:
@@ -588,10 +620,11 @@ def _conversion_header(row: Any) -> ConversionHeader:
     return ConversionHeader("none")
 
 
-def _preprocessed_header(ds: h5py.Dataset, path: str) -> PreprocessedHeader:
+def _preprocessed_header(ds: h5py.Dataset, path: str, read_attrs: AttributeReader) -> PreprocessedHeader:
     """The header of a preprocessed table, with the checks of `hdf5._read_preprocessed_table`."""
     name = ds.name
-    missing = [attr for attr in _PREPROCESSED_ATTRS if attr not in ds.attrs]
+    attrs = read_attrs(ds)
+    missing = [attr for attr in _PREPROCESSED_ATTRS if attr not in attrs]
     if missing:
         raise ValueError(f"preprocessed table {name!r} in {path!r} lacks attributes {missing}")
     columns = set(ds.dtype.names or ())
@@ -600,15 +633,20 @@ def _preprocessed_header(ds: h5py.Dataset, path: str) -> PreprocessedHeader:
     return PreprocessedHeader(
         row_count=_length(ds),
         channels=tuple(slot for slot in _CHANNEL_SLOTS if slot in columns),
-        channel_sampling_frequency=float(ds.attrs["channel_sampling_frequency"]),
-        sampling_frequency_source=_decode(ds.attrs["sampling_frequency_source"]),
-        fill_method=_decode(ds.attrs["fill_method"]),
-        producer=_decode(ds.attrs["producer"]),
+        channel_sampling_frequency=float(attrs["channel_sampling_frequency"]),
+        sampling_frequency_source=_decode(attrs["sampling_frequency_source"]),
+        fill_method=_decode(attrs["fill_method"]),
+        producer=_decode(attrs["producer"]),
     )
 
 
 def _hdf5_source(
-    group: h5py.Group, table_name: str, name: str | None, preprocessed_name: str | None, path: str
+    group: h5py.Group,
+    table_name: str,
+    name: str | None,
+    preprocessed_name: str | None,
+    path: str,
+    read_attrs: AttributeReader,
 ) -> _Hdf5Source:
     """A source (the primary table `table_name` and the `sensors` table in `group`), with the checks of
     `hdf5._load_source_from_table`."""
@@ -617,15 +655,18 @@ def _hdf5_source(
         raise ValueError(f"{table.name!r} in {path!r} is not a table")
     if "sensors" not in group:
         raise ValueError(f"{group.name!r} has a table {table_name!r} but no `sensors` table")
-    sensor_rows = group["sensors"][()]
     names = table.dtype.names
     if "timestamp" not in names:
         raise ValueError(f"{table.name!r} in {path!r} has no timestamp column")
     channel_columns = [column for column in names if column not in _NON_CHANNEL_COLUMNS]
-    if len(channel_columns) != len(sensor_rows):
+    sensors = group["sensors"]
+    # checked before the rows are read: a `sensors` table has one row per channel, not millions
+    sensor_count = _length(sensors) if isinstance(sensors, h5py.Dataset) else -1
+    sensor_rows = sensors[()] if sensor_count == len(channel_columns) else ()
+    if len(channel_columns) != sensor_count:
         raise ValueError(
             f"Expected one sensor row per channel column, got "
-            f"{len(channel_columns)} channel column(s) and {len(sensor_rows)} sensor row(s)."
+            f"{len(channel_columns)} channel column(s) and {sensor_count} sensor row(s)."
         )
     if len(channel_columns) > len(_CHANNEL_SLOTS):
         raise ValueError(
@@ -646,7 +687,7 @@ def _hdf5_source(
     quality = (
         QualityHeader(
             length=_length(quality_ds),
-            sampling_frequency=_optional_float(quality_ds.attrs, "sampling_frequency"),
+            sampling_frequency=_optional_float(read_attrs(quality_ds), "sampling_frequency"),
         )
         if quality_ds is not None
         else None
@@ -657,9 +698,9 @@ def _hdf5_source(
         found = group[preprocessed_name]
         if not isinstance(found, h5py.Dataset):
             raise ValueError(f"preprocessed table {found.name!r} in {path!r} is not a table")
-        preprocessed_ds, preprocessed = found, _preprocessed_header(found, path)
+        preprocessed_ds, preprocessed = found, _preprocessed_header(found, path, read_attrs)
 
-    attrs = table.attrs
+    attrs = read_attrs(table)
     header = SourceHeader(
         name=name or _optional_str(attrs, _SOURCE_NAME_ATTR) or _DEFAULT_SOURCE_NAME,
         row_count=rows,
@@ -683,14 +724,16 @@ def _hdf5_source(
     return _Hdf5Source(header, table, columns, quality_ds, preprocessed_ds)
 
 
-def _source_places(f: h5py.File, multiple: bool) -> list[tuple[str | None, h5py.Group]]:
+def _source_places(
+    f: h5py.File, root_attrs: CappedAttributes, multiple: bool
+) -> list[tuple[str | None, h5py.Group]]:
     """`(name, group)` of every source: the root for a single source (its name is in the table), else the
     groups under `/sources/` listed by the root attribute `sources`, with the checks of the full reader."""
     if not multiple:
         return [(None, f)]
-    if "sources" not in f.attrs or _SOURCES_GROUP not in f:
+    if "sources" not in root_attrs or _SOURCES_GROUP not in f:
         raise ValueError("a file with several sources needs a `sources` attribute and a /sources/ group")
-    names = [_decode(name) for name in np.atleast_1d(f.attrs["sources"])]
+    names = [_decode(name) for name in np.atleast_1d(root_attrs["sources"])]
     if not names:
         raise ValueError("a file with a `sources` attribute must list at least one source")
     if len(set(names)) != len(names):
@@ -716,8 +759,8 @@ def _computation_datasets(f: h5py.File) -> dict[str, h5py.Dataset]:
     return found
 
 
-def _dataset_header(key: str, ds: h5py.Dataset) -> DatasetHeader:
-    attrs = ds.attrs
+def _dataset_header(key: str, ds: h5py.Dataset, read_attrs: AttributeReader, max_attributes: int | None) -> DatasetHeader:
+    attrs = read_attrs(ds)
     return DatasetHeader(
         key=key,
         shape=tuple(int(n) for n in (ds.shape or ())),
@@ -728,7 +771,7 @@ def _dataset_header(key: str, ds: h5py.Dataset) -> DatasetHeader:
         produced_at=_optional_str(attrs, "produced_at"),
         params=_optional_str(attrs, "params"),
         description=_optional_str(attrs, "description"),
-        attributes=attributes_of(ds),
+        attributes=attributes_of(attrs, max_attributes),
     )
 
 
@@ -751,7 +794,9 @@ def _step_header(step: ComputationStep, index: int) -> StepHeader:
     )
 
 
-def _hdf5_steps(f: h5py.File, spec: FormatSpec, keys: set[str]) -> tuple[list[StepHeader], list[str]]:
+def _hdf5_steps(
+    f: h5py.File, spec: FormatSpec, keys: set[str], read_attrs: AttributeReader
+) -> tuple[list[StepHeader], list[str]]:
     """The steps as `hdf5._load_steps` reads them (ordered, renumbered, a malformed one or one whose outputs are
     missing left out), and the paths of the ones left out (a `DatasetBundle` preserves them)."""
     group = f.get(_STEPS_GROUP)
@@ -766,7 +811,7 @@ def _hdf5_steps(f: h5py.File, spec: FormatSpec, keys: set[str]) -> tuple[list[St
             step_group = group.get(node)
             if not isinstance(step_group, h5py.Group):
                 raise TypeError(f"step {node!r} is not a group")
-            step = _read_step(step_group, node)
+            step = _read_step(SimpleNamespace(attrs=read_attrs(step_group)), node)
             if [key for key in step.output_keys if key not in keys]:
                 raise ValueError(f"step {node!r} lists output_keys missing from computations")
         except Exception:  # noqa: BLE001 -- malformed: the full reader skips it too
@@ -797,7 +842,7 @@ class _Attachments:
     leftovers: list[str] = dataclasses.field(default_factory=list)
 
 
-def _attachments(f: h5py.File, known_root: set[str]) -> _Attachments:
+def _attachments(f: h5py.File, known_root: set[str], read_attrs: AttributeReader) -> _Attachments:
     """The pictures and embedded files where `attachments.load_attachments` finds them, from their shapes and
     attributes only (a picture set's images are not decoded)."""
     result = _Attachments()
@@ -812,13 +857,14 @@ def _attachments(f: h5py.File, known_root: set[str]) -> _Attachments:
             if take == "pictures" and name not in result.pictures and _is_picture_set(obj):
                 result.pictures[name] = PictureHeader(name=name, path=where, count=_length(obj))
             elif take == "files" and name not in result.files and _is_embedded_file(obj):
-                size = obj.attrs.get("size")
+                attrs = read_attrs(obj)
+                size = attrs.get("size")
                 result.files[name] = EmbeddedFileHeader(
                     name=name,
                     path=where,
                     size=int(size) if size is not None else _length(obj),
-                    mime=_optional_str(obj.attrs, "mime") or DEFAULT_MIME,
-                    original_name=_optional_str(obj.attrs, "original_name") or name,
+                    mime=_optional_str(attrs, "mime") or DEFAULT_MIME,
+                    original_name=_optional_str(attrs, "original_name") or name,
                 )
             else:
                 result.leftovers.append(where)
@@ -833,27 +879,41 @@ def _attachments(f: h5py.File, known_root: set[str]) -> _Attachments:
     return result
 
 
-def _hdf5_scan(f: h5py.File, path: str) -> _Hdf5Scan:
-    spec = _file_format(f, path)
-    table_name = _decode(f.attrs["primary_table"])
-    multiple = _has_sources_layout(f, spec)
+def _hdf5_scan(f: h5py.File, path: str, limits: Limits | None = None) -> _Hdf5Scan:
+    """What `read_header` and `open_arrays` read of the open file `f`. With `limits` (`read_header`), an
+    attribute larger than `limits.max_attribute_bytes` is not read (a field it would give is `None`, and it is
+    listed in `FileHeader.skipped_attributes`); without, every attribute is read (the in-place writers)."""
+    read_attrs = AttributeReader(None if limits is None else limits.max_attribute_bytes)
+    max_attributes = None if limits is None else limits.max_attributes
+    root_attrs = read_attrs(f)
+    root = SimpleNamespace(attrs=root_attrs)
+    spec = _file_format(root, path)
+    table_name = _decode(root_attrs["primary_table"])
+    multiple = _has_sources_layout(root, spec)
     declared = (
-        _decode(f.attrs["preprocessed_table"]) if spec.preprocessed and "preprocessed_table" in f.attrs else None
+        _decode(root_attrs["preprocessed_table"])
+        if spec.preprocessed and "preprocessed_table" in root_attrs
+        else None
     )
-    sources = [_hdf5_source(group, table_name, name, declared, path) for name, group in _source_places(f, multiple)]
+    sources = [
+        _hdf5_source(group, table_name, name, declared, path, read_attrs)
+        for name, group in _source_places(f, root_attrs, multiple)
+    ]
     if declared is not None and all(source.preprocessed is None for source in sources):
         raise ValueError(f"preprocessed table {declared!r} declared in {path!r} does not exist")
 
     datasets = _computation_datasets(f)
-    steps, malformed_steps = _hdf5_steps(f, spec, set(datasets))
+    steps, malformed_steps = _hdf5_steps(f, spec, set(datasets), read_attrs)
 
     # what is not part of the layout (see `hdf5.Layout`, `hdf5.collect_preserved`)
-    preprocessed_name = _decode(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else _PREPROCESSED_TABLE
+    preprocessed_name = (
+        _decode(root_attrs["preprocessed_table"]) if "preprocessed_table" in root_attrs else _PREPROCESSED_TABLE
+    )
     source_children = {table_name, "sensors", _QUALITY_DATASET, preprocessed_name}
     known_root = {name for name in (_COMPUTATIONS_GROUP, _STEPS_GROUP) if isinstance(f.get(name), h5py.Group)}
     known_root |= {_SOURCES_GROUP} if multiple else source_children
     known_root.add(STAGING_GROUP)  # what a killed in-place write left (see in_place.py)
-    found = _attachments(f, known_root)
+    found = _attachments(f, known_root, read_attrs)
     preserved = [name for name in f if name not in known_root and name not in found.claimed]
     if multiple:
         names = {source.header.name for source in sources}
@@ -865,7 +925,7 @@ def _hdf5_scan(f: h5py.File, path: str) -> _Hdf5Scan:
             preserved += [f"{_SOURCES_GROUP}/{name}/{child}" for child in group[name] if child not in source_children]
     preserved += malformed_steps + found.leftovers
 
-    provenance = _read_provenance(f, spec.version)
+    provenance = _read_provenance(root, spec.version)
     header = FileHeader(
         path=path,
         file_size=os.path.getsize(path),
@@ -879,11 +939,12 @@ def _hdf5_scan(f: h5py.File, path: str) -> _Hdf5Scan:
             writer=_text(provenance.writer),
         ),
         sources=tuple(source.header for source in sources),
-        computations=tuple(_dataset_header(key, ds) for key, ds in datasets.items()),
+        computations=tuple(_dataset_header(key, ds, read_attrs, max_attributes) for key, ds in datasets.items()),
         steps=tuple(steps),
         pictures=tuple(found.pictures.values()),
         files=tuple(found.files.values()),
         preserved_nodes=tuple(sorted(set(preserved))),
+        skipped_attributes=tuple(read_attrs.skipped),
     )
     return _Hdf5Scan(header, sources, datasets)
 
@@ -907,8 +968,8 @@ def _hdf5_range(ds: h5py.Dataset) -> RangeReader:
     return read
 
 
-def _hdf5_arrays(f: h5py.File, path: str) -> ArrayFile:
-    scan = _hdf5_scan(f, path)
+def _hdf5_arrays(f: h5py.File, path: str, limits: Limits | None) -> ArrayFile:
+    scan = _hdf5_scan(f, path, limits)
     computations = {
         computation.key: ArrayDataset(computation, scan.computations[computation.key])
         for computation in scan.header.computations
@@ -1078,26 +1139,32 @@ def _tdms_arrays(path: str) -> ArrayFile:
 # ── the API ──────────────────────────────────────────────────────────────────
 
 
-def read_header(path: str | os.PathLike[str]) -> FileHeader:
+def read_header(path: str | os.PathLike[str], *, limits: Limits | None = None) -> FileHeader:
     """The `FileHeader` of the HDF5 (format 2.0) or TDMS file at `path`, without reading its samples. Raises
     `ValueError` for a file the full reader refuses (e.g. one of schema version 1: read it with `icoschema.v1`
-    or `icoschema.read_header`)."""
+    or `icoschema.read_header`), and `icoschema.UnsafeFileError` (a `ValueError`) for an HDF5 file with a node
+    whose values or target are outside the file, or beyond `limits` (default `icoschema.Limits()`; see
+    `icoschema._safety`). An attribute larger than `limits.max_attribute_bytes` is not read: see
+    `FileHeader.skipped_attributes`."""
     path = os.fspath(path)
+    limits = limits or DEFAULT_LIMITS
     if _file_kind(path) == "tdms":
         return _tdms_scan(path)[0]
-    with h5py.File(path, "r") as f:
-        return _hdf5_scan(f, path).header
+    with open_hdf5(path, "r", limits) as f:
+        return _hdf5_scan(f, path, limits).header
 
 
-def open_arrays(path: str | os.PathLike[str]) -> ArrayFile:
+def open_arrays(path: str | os.PathLike[str], *, limits: Limits | None = None) -> ArrayFile:
     """The HDF5 (format 2.0) or TDMS file at `path`, open for slice reads (see `ArrayFile`, `ArraySource`).
-    Use it as a context manager: `with open_arrays(path) as arrays: ...`."""
+    Use it as a context manager: `with open_arrays(path) as arrays: ...`. Refuses a file as `read_header` does
+    (`icoschema.UnsafeFileError`), and reads its header within the same `limits`."""
     path = os.fspath(path)
+    limits = limits or DEFAULT_LIMITS
     if _file_kind(path) == "tdms":
         return _tdms_arrays(path)
-    f = h5py.File(path, "r")
+    f = open_hdf5(path, "r", limits)
     try:
-        return _hdf5_arrays(f, path)
+        return _hdf5_arrays(f, path, limits)
     except BaseException:
         f.close()
         raise

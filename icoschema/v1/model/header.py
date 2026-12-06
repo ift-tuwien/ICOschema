@@ -327,6 +327,8 @@ class FileHeader:
     pictures: tuple[PictureHeader, ...] = ()
     files: tuple[EmbeddedFileHeader, ...] = ()
     preserved_nodes: tuple[str, ...] = ()
+    skipped_attributes: tuple[str, ...] = ()
+    """The attributes `read_header` did not read (see `icoschema.v2.FileHeader.skipped_attributes`)."""
 
     def source(self, name: str) -> SourceHeader:
         """The source `name`. Raises `KeyError` if there is none of that name."""

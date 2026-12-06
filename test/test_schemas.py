@@ -56,6 +56,8 @@ VERSION_NEUTRAL = {
     "read_node",
     "convert",
     "compact",
+    "Limits",
+    "UnsafeFileError",
 }
 
 
@@ -86,7 +88,7 @@ def _imports(path: Path):
 @pytest.mark.parametrize("version", VERSIONS)
 def test_a_schema_version_only_imports_itself_relatively(version: int) -> None:
     root = PACKAGE_DIR / f"v{version}"
-    allowed_absolute = {"icoschema._version"}  # version-neutral
+    allowed_absolute = {"icoschema._version", "icoschema._safety", "icoschema._durable"}  # version-neutral
     problems = []
     for path in root.rglob("*.py"):
         depth = len(

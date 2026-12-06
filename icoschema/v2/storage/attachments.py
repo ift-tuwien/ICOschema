@@ -26,6 +26,9 @@ from dataclasses import dataclass, field
 import h5py
 import numpy as np
 
+from icoschema._durable import fsync_file
+from icoschema._safety import open_hdf5
+
 from ..model.attachments import (
     DEFAULT_MIME,
     EmbeddedFile,
@@ -190,7 +193,9 @@ def load_attachments(f: h5py.File, known_root: set[str]) -> Attachments:
 
 
 def _open(path: str, mode: str) -> h5py.File:
-    f = h5py.File(path, mode)
+    """The file `path` of schema version 2, open in `mode`; refused (`icoschema.UnsafeFileError`) if it has a
+    node whose values or target are outside the file (see `icoschema._safety`)."""
+    f = open_hdf5(path, mode)
     version = f.attrs.get(FORMAT_VERSION_ATTR)
     text = version.decode() if isinstance(version, bytes) else version
     if text is None or not str(text).startswith("2."):
@@ -227,6 +232,7 @@ def add_picture(path: str, name: str, images: list[str], *, overwrite: bool = Fa
     if there is one with that name already, unless `overwrite`."""
     with _open(path, "a") as f:
         add_picture_to_open_file(f, name, images, overwrite=overwrite)
+    fsync_file(path)
 
 
 def add_file(
@@ -245,6 +251,7 @@ def add_file(
         add_file_to_open_file(
             f, name, EmbeddedFile(bytes(content), mime or DEFAULT_MIME, original_name), overwrite=overwrite
         )
+    fsync_file(path)
 
 
 def read_pictures(path: str) -> dict[str, list[str]]:
@@ -328,3 +335,4 @@ def remove_file(path: str, name: str) -> None:
         if not isinstance(group, h5py.Group) or name not in group:
             raise KeyError(name)
         del group[name]
+    fsync_file(path)

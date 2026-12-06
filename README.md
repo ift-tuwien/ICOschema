@@ -194,13 +194,28 @@ version (an older file's conversions migrated as above, its values unchanged); `
 `icoschema.v1.open_arrays`, ... keep a file's own version. `list_tree` lists what the file has, nodes this
 package doesn't model included.
 
+These functions (and `convert`, `compact`, the attachment functions and the in-place writers) are meant for files
+from anywhere, uploads included: an HDF5 file with a node whose values or target are outside the file (external
+storage, a virtual dataset, an external or soft link) is refused as a whole with `icoschema.UnsafeFileError` (a
+`ValueError` naming the node), and what they read is bounded by `icoschema.Limits` (attribute sizes, texts,
+children, bytes per read; every cut is flagged). `icoschema.read` and the other full readers don't make these
+checks. See "Files that are refused" and "Limits" in [doc/lazy-access.md](doc/lazy-access.md):
+
+```python
+try:
+    header = icoschema.read_header(upload, limits=icoschema.Limits(max_attribute_bytes=256_000))
+except icoschema.UnsafeFileError as error:
+    print(f"refused: {error.node}")
+header.skipped_attributes                             # attributes left out for their size (usually empty)
+```
+
 ### Converting a file without loading its samples
 
 `icoschema.convert(source, destination)` writes a file of any kind (TDMS, HDF5 of schema version 1 or 2) as an HDF5
 file of the latest schema version, chunk by chunk: the file `icoschema.read(source).to_hdf5(destination)` (or
 `migrate.convert_file`) writes, with everything it carries, in a fraction of the memory (a 5 million row
-recording: 18 MB of allocations instead of 1.4 GB). It writes under a temporary name and renames, never replaces
-an existing file, and reports `progress(done, total)`. `icoschema.compact(path)` rewrites a file of the latest
+recording: 18 MB of allocations instead of 1.4 GB). It writes under a temporary name, syncs it to the disk and
+renames, never replaces an existing file, and reports `progress(done, total)`. `icoschema.compact(path)` rewrites a file of the latest
 version the same way, to give back the space of removed nodes. See [doc/converting.md](doc/converting.md):
 
 ```python
@@ -640,6 +655,8 @@ classDiagram
 ## Open questions
 
 - All channels of one `Source` share one `timestamp`/`counter` array set, i.e. one sample rate per source. Mixing sensors with different data rates on different channels of the same STU/STH combination isn't representable — would likely need a per-channel rate/timestamp. Different *sources* may have different rates.
+- The 8-bit packet counter, a GPLv3+ dependency (`rfc3987` via `linkml`), waiting for a busy file, error types and
+  the defaults of `Limits`: see "Open design questions for the owner" in [doc/lazy-access.md](doc/lazy-access.md).
 
 ## Development
 

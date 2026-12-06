@@ -57,6 +57,27 @@ def test_the_arrays_of_any_file_are_those_read_gives(path: Path) -> None:
     assert arrays.closed
 
 
+@pytest.mark.parametrize("path", [V1_FILES[-1], PACKETS, DUAL_STU], ids=lambda p: p.name)
+def test_nothing_can_be_read_once_the_file_is_closed(path: Path) -> None:
+    """Every read of a closed `ArrayFile` raises `ValueError` (a TDMS file would otherwise read on, an HDF5 file would raise an opaque
+    `RuntimeError`), whatever kind of file and schema version."""
+    with icoschema.open_arrays(path) as arrays:
+        source = next(iter(arrays.sources.values()))
+        computations = list(arrays.computations.values())
+        source.channel(1, 0, 10)
+    reads = [lambda: source.channel(1, 0, 10), lambda: source.timestamp(0, 10)]
+    if source.has_counter:
+        reads.append(lambda: source.counter(0, 10))
+    if source.header.quality is not None:
+        reads.append(lambda: source.quality(0, 1))
+    if source.preprocessed is not None:
+        reads.append(lambda: source.preprocessed.channel(1, 0, 10))
+    reads += [lambda computation=computation: computation.read(0, 1) for computation in computations]
+    for read in reads:
+        with pytest.raises(ValueError, match="closed"):
+            read()
+
+
 # ── list_tree ────────────────────────────────────────────────────────────────
 
 
@@ -88,18 +109,14 @@ def test_the_tree_of_an_hdf5_file() -> None:
     json.dumps(root.to_dict())
 
 
-def test_links_and_unknown_nodes_are_listed_not_followed(tmp_path: Path) -> None:
+def test_unknown_nodes_are_listed(tmp_path: Path) -> None:
     path = tmp_path / "f.hdf5"
     with h5py.File(path, "w") as f:
         f.create_group("unknown").attrs["note"] = np.array([1.5, np.nan])
         f["unknown"].create_dataset("values", data=np.arange(10))
-        f["shortcut"] = h5py.SoftLink("/unknown/values")
-        f["elsewhere"] = h5py.ExternalLink("other.hdf5", "/x")
     children = by_name(icoschema.list_tree(path))
     assert children["unknown"].attributes == {"note": [1.5, "nan"]}
     assert children["unknown"].child_count == 1
-    assert (children["shortcut"].kind, children["shortcut"].target) == ("soft_link", "/unknown/values")
-    assert (children["elsewhere"].kind, children["elsewhere"].target) == ("external_link", "other.hdf5:/x")
     json.dumps(icoschema.list_tree(path).to_dict())
 
 
@@ -155,7 +172,7 @@ def test_children_are_listed_a_page_at_a_time(tmp_path: Path) -> None:
     assert len(icoschema.list_tree(path, "/steps", offset=240, limit=50).children) == 10
     assert icoschema.list_tree(path, "/steps", offset=300).children == ()
     whole = icoschema.list_tree(path, "/steps")
-    assert whole.total == len(whole.children) == 250 and whole.limit is None
+    assert whole.total == len(whole.children) == 250 and whole.limit == icoschema.Limits().max_children
     assert icoschema.list_tree(path, "/matrix").total == 0
     assert json.loads(json.dumps(page.to_dict()))["total"] == 250
     for bad in ({"offset": -1}, {"limit": -1}, {"preview": -1}):

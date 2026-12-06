@@ -391,6 +391,7 @@ def header_v1_to_v2(header: v1.FileHeader) -> v2.FileHeader:
         pictures=tuple(_same_fields(v2.PictureHeader, item) for item in header.pictures),
         files=tuple(_same_fields(v2.EmbeddedFileHeader, item) for item in header.files),
         preserved_nodes=header.preserved_nodes,
+        skipped_attributes=header.skipped_attributes,
     )
 
 

@@ -130,7 +130,6 @@ def file_with_extras(tmp_path: Path, source: Path = MULTI) -> str:
         log.create_dataset("events", data=np.arange(3_000_000, dtype=np.float64))  # 24 MB
         log.create_dataset("names", data=np.array([b"start", b"stop"]))
         log.create_dataset("scalar", data=3.5)
-        log["link"] = h5py.SoftLink("/acquisition_log/names")
         f["sources/stu1"].create_dataset("notes", data=np.array(["x", "yz"], dtype=h5py.string_dtype()))
         f["computations"].attrs["origin"] = "test"
     return path

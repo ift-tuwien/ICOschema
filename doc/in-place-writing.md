@@ -113,7 +113,15 @@ after the move. So:
   `bundle.preserved`, not in `preserved_nodes`, not copied by `to_hdf5`) and the next in-place write removes it;
 - the computations of a step are written before the step, and `append_step` refuses outputs that aren't there, so
   the file never has a step without its outputs (the readers would leave such a step out anyway);
-- removing goes the other way round: the step first, then its computations.
+- removing goes the other way round: the step first, then its computations;
+- an overwrite moves the old node into the staging group before it moves the new one in (and back if that fails),
+  so an exception never loses the old node; a kill between the two moves leaves the old node in the staging
+  group (the node is then missing until it is written again);
+- when a function returns, the file is synced to the disk (`fsync`).
+
+A file with a node whose values or target are outside the file (external storage, a virtual dataset, an external
+or soft link) is refused before it is opened for writing (`icoschema.UnsafeFileError`), and left unchanged; see
+"Files that are refused" in `lazy-access.md`.
 
 Limits: HDF5 has no journal, so a kill while the library itself writes its metadata can still damage a file (the
 tests kill a writer during the data of a computation, which is where it spends its time, and read the file
@@ -128,7 +136,8 @@ in this package; the contract is
 - **one writer at a time.** While a function writes, another process can neither read nor write the file: opening
   it raises `OSError` ("unable to lock file"). Nothing is corrupted, but nothing waits either.
 - **no reader open while writing.** While a reader has the file open (`open_arrays`, `h5py.File(path, "r")`, in
-  this process or another), a write raises `OSError` instead of changing the file under it.
+  this process or another), a write raises `OSError` instead of changing the file under it. (Tested across
+  processes, for a reader and for a writer that holds the file.)
 - An application that reads and writes the same file from several threads or processes serialises the writes (for
   example one job per file at a time) and closes its readers (`ArrayFile`) before it writes, or retries.
 - On a file system without locks (some network shares, or `HDF5_USE_FILE_LOCKING=FALSE`) nothing stops a second

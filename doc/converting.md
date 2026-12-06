@@ -46,10 +46,19 @@ doesn't fit its source (its length is checked against the gap-free grid, found b
 counter), a step that doesn't pass `check_step`, a source without rows. A file that is neither HDF5 nor TDMS is a
 `ValueError` too.
 
+An HDF5 file with a node whose values or target are outside the file (external storage, a virtual dataset, an
+external or soft link), or with more nodes than `Limits.max_nodes`, is refused before anything is written
+(`icoschema.UnsafeFileError`, a `ValueError`; see "Files that are refused" in `lazy-access.md`): `convert` never
+copies the bytes of another file into the new one. Every attribute is copied, whatever its size
+(`Limits.max_attribute_bytes` doesn't apply to a conversion).
+
 ## Safe to call from a job
 
 - `destination` is written as `.<name>.<random>.converting` in its directory and renamed when complete, so it
-  never holds a part of a file. Its directory is created if missing.
+  never holds a part of a file. Its directory is created if missing. The file is synced to the disk (`fsync`)
+  before the rename and the directory after it, so a power loss leaves either no `destination` or the whole file
+  (the directory sync is skipped on Windows, where a directory can't be opened for it, and on a file system that
+  refuses it).
 - An existing `destination` is never replaced: `FileExistsError` before anything is read, and also if a file of
   that name appears while converting (the rename is a hard link, which fails if the name is taken; on a file
   system without hard links an existence check and a rename).
@@ -58,9 +67,12 @@ counter), a step that doesn't pass `check_step`, a source without rows. A file t
 - `progress(done, total)` is called after each piece. The unit is rows: the rows of every primary table, quality
   and preprocessed table, plus the entries of the first axis of every computation (`total` is their sum).
 
-`compact` writes the new file next to `path` and replaces `path` with `os.replace`. It needs the space of a
-second copy while it runs, and like every write it must be the only writer of the file (see
-`in-place-writing.md`); a reader that has the old file open keeps reading the old file. It refuses a TDMS file and
+`compact` writes the new file next to `path`, syncs it, replaces `path` with `os.replace` and syncs the directory
+(so a power loss leaves the old file or the new one, never neither). It needs the space of a second copy while it
+runs, and like every write it must be the only writer of the file (see `in-place-writing.md`); a reader that has
+the old file open keeps reading the old file. It keeps `path` open for reading until the replace, so an in-place
+writer started meanwhile fails (`OSError`, HDF5's file locking) instead of writing to the old file and having its
+write lost (on Windows the handle is closed just before the replace, which Windows refuses on an open file). It refuses a TDMS file and
 an HDF5 file of an older schema version (`ValueError`): convert those to a new name.
 
 ## Memory
