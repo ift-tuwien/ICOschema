@@ -48,6 +48,21 @@ class UnsafeFileError(ValueError):
         super().__init__(f"refused: the node {node!r} {reason}")
 
 
+class FileBusyError(OSError):
+    """The file is in use in a way that stops this open: another process (or, for a write, any reader of this
+    process) has it open and HDF5's file locking refuses a second one. Nothing is changed and nothing waits: the
+    caller can try again later. Every other I/O problem (no such file, no permission, a full disk) stays the
+    plain `OSError` it was."""
+
+
+_BUSY_MESSAGES = ("unable to lock file", "already open")
+
+
+def _busy(error: OSError) -> bool:
+    text = str(error).lower()
+    return not isinstance(error, FileNotFoundError | PermissionError) and any(m in text for m in _BUSY_MESSAGES)
+
+
 @dataclasses.dataclass(frozen=True)
 class Limits:
     """How much the readers read at most (see the module's doc). `None` in a field means no bound."""
@@ -143,16 +158,27 @@ def check_hdf5(f: h5py.File, limits: Limits | None = None) -> None:
         raise UnsafeFileError(*found)
 
 
+def _open_unlocked(path: str | os.PathLike[str], mode: str) -> h5py.File:
+    """`h5py.File(path, mode)`; a refusal by the file locking is a `FileBusyError`."""
+    import h5py
+
+    try:
+        return h5py.File(path, mode)
+    except OSError as error:
+        if _busy(error):
+            raise FileBusyError(f"the file is in use (another reader or writer has it open): {error}") from error
+        raise
+
+
 def open_hdf5(path: str | os.PathLike[str], mode: str = "r", limits: Limits | None = None) -> h5py.File:
     """`h5py.File(path, mode)`, checked by `check_hdf5` (closed again if it is refused). For a mode that writes,
     the file is checked read-only first: opening an HDF5 file for writing changes its superblock, and a refused
     file is left as it was."""
-    import h5py
 
     if mode != "r":
-        with h5py.File(path, "r") as f:
+        with _open_unlocked(path, "r") as f:
             check_hdf5(f, limits)
-    f = h5py.File(path, mode)
+    f = _open_unlocked(path, mode)
     try:
         check_hdf5(f, limits)
     except BaseException:

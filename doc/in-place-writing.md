@@ -134,9 +134,9 @@ The functions open the file in h5py's append mode with HDF5's file locking (on b
 in this package; the contract is
 
 - **one writer at a time.** While a function writes, another process can neither read nor write the file: opening
-  it raises `OSError` ("unable to lock file"). Nothing is corrupted, but nothing waits either.
+  it raises `icoschema.FileBusyError` (an `OSError`; "unable to lock file"). Nothing is corrupted, but nothing waits either.
 - **no reader open while writing.** While a reader has the file open (`open_arrays`, `h5py.File(path, "r")`, in
-  this process or another), a write raises `OSError` instead of changing the file under it. (Tested across
+  this process or another), a write raises `FileBusyError` instead of changing the file under it. (Tested across
   processes, for a reader and for a writer that holds the file.)
 - An application that reads and writes the same file from several threads or processes serialises the writes (for
   example one job per file at a time) and closes its readers (`ArrayFile`) before it writes, or retries.

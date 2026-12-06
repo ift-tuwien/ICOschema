@@ -199,6 +199,8 @@ def stored_scalings_of(path: str, bundle: v1.DatasetBundle) -> dict[str, list[Sc
     import h5py
     import numpy as np
 
+    from icoschema._safety import _open_unlocked
+
     result: dict[str, list[Scaling]] = {}
 
     def read(group: h5py.Group, source: str) -> None:
@@ -209,7 +211,7 @@ def stored_scalings_of(path: str, bundle: v1.DatasetBundle) -> dict[str, list[Sc
         if "scaling_factor" in names and "offset" in names:
             result[source] = [(float(row["scaling_factor"]), float(row["offset"])) for row in rows]
 
-    with h5py.File(path, "r") as f:
+    with _open_unlocked(path, "r") as f:
         if "sources" in f.attrs and "sources" in f:
             for name in np.atleast_1d(f.attrs["sources"]):
                 key = name.decode() if isinstance(name, bytes) else str(name)
@@ -236,11 +238,12 @@ def extras_of(path: str, bundle: v1.DatasetBundle) -> Any:
     - a `sensors` table that has columns version 2 has no place for (e.g. `channel_number`) is kept as
       `sensors__original` next to the new one.
     """
-    import h5py
+
+    from icoschema._safety import _open_unlocked
 
     from .v2.storage import hdf5 as storage2
 
-    with h5py.File(path, "r") as f:
+    with _open_unlocked(path, "r") as f:
         layout = v1_layout(f, tuple(str(name) for name in bundle.recording.sources))
         return storage2.extras_of(f, layout, set(bundle.computations), {str(step.node) for step in bundle.steps})
 

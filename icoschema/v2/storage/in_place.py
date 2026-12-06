@@ -16,8 +16,10 @@ a file. The space of a removed or abandoned node is not given back to the file s
 
 **One writer at a time.** These functions open the file in h5py's append mode, with HDF5's file locking (on by
 default): while one of them writes, another process can neither read nor write the file (opening it raises
-`OSError`, "unable to lock file"), and while a reader has it open (`open_arrays`, `h5py.File(path, "r")`), a write
-raises `OSError` instead of changing it under the reader. Nothing waits or retries: an application that reads and
+`icoschema.FileBusyError`, "unable to lock file"), and while a reader has it open (`open_arrays`,
+`h5py.File(path, "r")`), a write raises `FileBusyError` instead of changing it under the reader. `FileBusyError`
+is an `OSError` that only the file locking raises, so "busy, try again later" differs from a real I/O error (no
+such file, no permission, a full disk: the plain `OSError`s). Nothing waits or retries: an application that reads and
 writes the same file from several threads or processes serialises the writes (one job per file) and closes its
 readers before it writes. On a file system without locks (some network shares, or with
 `HDF5_USE_FILE_LOCKING=FALSE`) nothing stops a second writer: do not let two run.

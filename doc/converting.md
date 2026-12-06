@@ -71,7 +71,7 @@ copies the bytes of another file into the new one. Every attribute is copied, wh
 (so a power loss leaves the old file or the new one, never neither). It needs the space of a second copy while it
 runs, and like every write it must be the only writer of the file (see `in-place-writing.md`); a reader that has
 the old file open keeps reading the old file. It keeps `path` open for reading until the replace, so an in-place
-writer started meanwhile fails (`OSError`, HDF5's file locking) instead of writing to the old file and having its
+writer started meanwhile fails (`FileBusyError`, an `OSError`; HDF5's file locking) instead of writing to the old file and having its
 write lost (on Windows the handle is closed just before the replace, which Windows refuses on an open file). It refuses a TDMS file and
 an HDF5 file of an older schema version (`ValueError`): convert those to a new name.
 

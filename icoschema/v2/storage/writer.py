@@ -44,6 +44,8 @@ from typing import Any, Self
 import h5py
 import numpy as np
 
+from icoschema._safety import _open_unlocked
+
 from ..model.attachments import DEFAULT_MIME, EmbeddedFile
 from ..schema.generated.dataset import ChannelMetadata, Provenance
 from . import attachments
@@ -219,7 +221,7 @@ class BundleWriter:
             raise ValueError("chunk_rows must be positive")
 
         self.path = str(path)
-        self._file: h5py.File | None = h5py.File(self.path, "w")
+        self._file: h5py.File | None = _open_unlocked(self.path, "w")
         self._sources: dict[str, SourceWriter] = {}
         try:
             f = self._file

@@ -18,6 +18,8 @@ from collections.abc import Callable
 import h5py
 import numpy as np
 
+from icoschema._safety import _open_unlocked
+
 from ..model.dataset_bundle import check_step
 from ..model.header import ChannelHeader, FileHeader, SourceHeader
 from ..schema.generated.dataset import (
@@ -255,7 +257,7 @@ def write_arrays(
         for source in header.sources:
             _write_samples(writer, arrays[source.name], chunk_rows, counter)
 
-    with h5py.File(path, "a") as f:
+    with _open_unlocked(path, "a") as f:
         multiple = len(header.sources) > 1
         for source in header.sources:
             group = f[_SOURCES_GROUP][source.name] if multiple else f

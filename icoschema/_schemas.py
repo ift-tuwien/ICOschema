@@ -57,9 +57,9 @@ def file_schema_version(path: str) -> int:
     with Path(path).open("rb") as file:
         head = file.read(8)
     if head == _HDF5_SIGNATURE:
-        import h5py
+        from icoschema._safety import _open_unlocked
 
-        with h5py.File(path, "r") as f:
+        with _open_unlocked(path, "r") as f:
             raw = f.attrs.get(FORMAT_VERSION_NAME)
         version = raw.decode() if isinstance(raw, bytes) else raw
     elif head.startswith(_TDMS_SIGNATURE):

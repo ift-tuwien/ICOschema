@@ -54,6 +54,7 @@ from icoschema._convert import compact, convert
 from icoschema._lazy import open_arrays, read_header
 from icoschema._read import read, schema_version_of_file
 from icoschema._safety import (
+    FileBusyError,
     Limits,
     UnsafeFileError,
     default_limits,
@@ -97,6 +98,7 @@ __all__ = [
     "ComputationStep",
     "DatasetBundle",
     "DerivedDataset",
+    "FileBusyError",
     "FileHeader",
     "FormatVersion",
     "Limits",

@@ -57,6 +57,7 @@ VERSION_NEUTRAL = {
     "convert",
     "compact",
     "Limits",
+    "FileBusyError",
     "UnsafeFileError",
     "default_limits",
     "set_default_limits",

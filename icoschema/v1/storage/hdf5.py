@@ -95,6 +95,7 @@ from typing import Literal
 import h5py
 import numpy as np
 
+from icoschema._safety import _open_unlocked
 from icoschema._version import software_id
 
 from ..schema.generated.dataset import (
@@ -464,7 +465,7 @@ def _file_format(f: h5py.File, path: str) -> FormatSpec:
 
 
 def load_recording(path: str) -> Recording:
-    with h5py.File(path, "r") as f:
+    with _open_unlocked(path, "r") as f:
         return _file_format(f, path).read(f)
 
 
@@ -865,7 +866,7 @@ def save_dataset_bundle(
     tables = _tables_by_source(bundle)
     spec = _choose_format(bundle, format_version)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with h5py.File(path, "w") as f:
+    with _open_unlocked(path, "w") as f:
         multiple = _write_recording(f, bundle.recording, table_name, spec)
         _write_provenance(f, bundle.provenance)
         f.attrs["icoschema_format_version"] = spec.version
@@ -895,7 +896,7 @@ def load_dataset_bundle(path: str, *, on_error: Literal["skip", "raise"] = "skip
     recording = load_recording(path)
     computations: dict[str, DerivedDataset] = {}
 
-    with h5py.File(path, "r") as f:
+    with _open_unlocked(path, "r") as f:
         preprocessed_tables = _load_preprocessed(f, path, recording)
         group = f.get(_COMPUTATIONS_GROUP)
         if group is not None:
