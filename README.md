@@ -158,6 +158,39 @@ To open a file of any schema version in an application, use `icoschema.read(path
 `DatasetBundle`, migrating an older file as above. `icoschema.schema_version_of_file(path)` tells the version of a
 file without reading it. (A TDMS file has no format version, so it always counts as version 1.)
 
+### Reading a file without loading its samples
+
+`icoschema.read` holds every sample as a Python object, far too much memory for a long recording. Three functions
+read only what is asked for (HDF5 of any schema version, and TDMS); see [doc/lazy-access.md](doc/lazy-access.md)
+for what each reads and its memory guarantees:
+
+```python
+import json
+
+import icoschema
+
+header = icoschema.read_header("measurement.hdf5")    # no samples: sources, channels, sensors, conversions,
+header.sources[0].row_count                           # ADC settings, start times, MACs, computations (shape,
+header.sources[0].channel_sampling_frequency()        # dtype, attributes), steps, pictures, files, unknown nodes
+json.dumps(header.to_dict())                          # every header is a JSON-encodable dict
+
+with icoschema.open_arrays("measurement.hdf5") as arrays:   # numpy slices, read when asked for
+    source = arrays.only_source()                     # or arrays["stu1"]
+    for start, stop in source.chunks(1_000_000):      # stream a recording of any length
+        values = source.channel(1, start, stop)       # also timestamp, counter, quality, preprocessed.channel(...)
+        grid = source.sample_index(start, stop)       # positions on the gap-free grid, as Source.sample_index
+    source.filled_mask(0, 10_000)                     # (grid positions) True where packets were lost
+    arrays.computations["rms/ch1"].read(0, 100)       # derived datasets, by slices of their first axis
+
+icoschema.list_tree("measurement.hdf5", "/")          # the nodes of the file, one level at a time
+icoschema.list_tree("measurement.tdms", "/rawdata")   # (TDMS: groups and channels with their properties)
+```
+
+Like `icoschema.read`, `read_header` and `open_arrays` give the latest schema version's classes for a file of any
+version (an older file's conversions migrated as above, its values unchanged); `icoschema.v1.read_header`,
+`icoschema.v1.open_arrays`, ... keep a file's own version. `list_tree` lists what the file has, nodes this
+package doesn't model included.
+
 ### TDMS files (read-only)
 
 `DatasetBundle.from_tdms(path)` / `Recording.from_tdms(path)` read an NI TDMS file, and

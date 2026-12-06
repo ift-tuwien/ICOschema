@@ -22,6 +22,13 @@ icoschema.v2.schema.generated.dataset.DerivedDataset).
 
     bundle = icoschema.read("any_file.hdf5")     # a file of any schema version, as the latest (migrated if older)
 
+Without loading the samples (for long recordings, see doc/lazy-access.md):
+
+    header = icoschema.read_header("any_file.hdf5")         # sources, sensors, computations, ... no samples
+    with icoschema.open_arrays("any_file.hdf5") as arrays:  # numpy slices of the columns, read when asked for
+        values = arrays.only_source().channel(1, 0, 100_000)
+    icoschema.list_tree("any_file.hdf5", "/")               # the nodes of the file, one level at a time
+
 The latest schema version is named in exactly two places: the second import below, and `LATEST` in
 `icoschema/_schemas.py`. See doc/adding-a-schema-version.md.
 """
@@ -30,28 +37,49 @@ The latest schema version is named in exactly two places: the second import belo
 from icoschema import v1, v2
 
 # Version-neutral: open a file of any schema version (as the latest one).
+from icoschema._lazy import open_arrays, read_header
 from icoschema._read import read, schema_version_of_file
+from icoschema._tree import TreeListing, TreeNode, list_tree
 
 # The latest schema version is the one whose names are imported here (and `LATEST` in _schemas.py).
 from icoschema.v2 import (
+    ArrayDataset,
+    ArrayFile,
+    ArraySource,
+    ArrayTable,
+    ChannelHeader,
     ComputationStep,
     DatasetBundle,
     DerivedDataset,
+    FileHeader,
     FormatVersion,
     PreprocessedRecording,
     Recording,
+    SourceHeader,
     hdf5_format_versions,
 )
 
 __all__ = [
+    "ArrayDataset",
+    "ArrayFile",
+    "ArraySource",
+    "ArrayTable",
+    "ChannelHeader",
     "ComputationStep",
     "DatasetBundle",
     "DerivedDataset",
+    "FileHeader",
     "FormatVersion",
     "PreprocessedRecording",
     "Recording",
+    "SourceHeader",
+    "TreeListing",
+    "TreeNode",
     "hdf5_format_versions",
+    "list_tree",
+    "open_arrays",
     "read",
+    "read_header",
     "schema_version_of_file",
     "v1",
     "v2",

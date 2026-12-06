@@ -11,6 +11,8 @@ icoschema/
   __init__.py       the latest version's names (+ every version as `icoschema.vN`)
   _schemas.py       SCHEMA_MODULES, LATEST, which version a file is of
   _version.py       software id (version-neutral)
+  _read.py, _lazy.py  read / read_header / open_arrays of a file of any version, as the latest (with migrations)
+  _tree.py          list_tree (version-neutral: lists the file)
   v1/
     __init__.py     the public API of this version
     schema/dataset.yaml, schema/generated/dataset.py
@@ -36,7 +38,8 @@ test/
 4. **Adapt `test/v2/`:** regenerate the stored files (`cd test && uv run python -m v2.synthetic_files`) after
    changing the generator in `test/v2/synthetic_files.py`, and update the tests to the new schema.
 5. **Migrations** between versions (a v1 file read as v2, a v2 bundle written as v1) belong to neither version:
-   put them in `icoschema/migrate.py` (v1 -> v2 is there).
+   put them in `icoschema/migrate.py` (v1 -> v2 is there), and register them in `_read.py` (`_MIGRATIONS`) and
+   `_lazy.py` (`_HEADER_MIGRATIONS`, `_ARRAY_MIGRATIONS`; see doc/lazy-access.md).
 6. **Move the latest pointer** when `v2` is ready to be what `from icoschema import Recording` means (not before
    there is a way to read the files of the old version with it, as the top-level names then read only the new one):
    - `LATEST = 2` in `icoschema/_schemas.py`,
