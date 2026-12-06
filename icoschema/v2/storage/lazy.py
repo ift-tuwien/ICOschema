@@ -31,6 +31,13 @@ from typing import Any, Literal, Self
 import h5py
 import numpy as np
 
+from icoschema._grid import (
+    GridMixin,
+    RangeReader,
+    _bounds,
+    _chunks,
+    _CounterScan,
+)
 from icoschema._safety import (
     AttributeReader,
     CappedAttributes,
@@ -58,7 +65,6 @@ from ..model.header import (
     json_safe,
     legacy_tdms_section,
 )
-from ..model.source import _lost_packets
 from ..schema.generated.dataset import ComputationStep, LinearConversion
 from . import tdms as tdms_storage
 from .attachments import FILES_GROUP, LEGACY_FILES_GROUP, PICTURES_GROUP
@@ -91,37 +97,11 @@ _HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
 _TDMS_SIGNATURE = b"TDSm"
 _TDMS_SCHEMA_VERSION = 1  # a TDMS file without a format version counts as schema version 1 (see _schemas.py)
 
-SCAN_ROWS = 1 << 16
-"""Rows of the packet counter read at a time when the sample grid is computed (see `ArraySource`)."""
-
-_MAX_RUN_LENGTHS = 16  # distinct packet sizes kept for the error message of an inconsistent counter
-
 ColumnReader = Callable[[str, int, int], np.ndarray]
 """Reads rows `start` to `stop` (valid, `start <= stop`) of a column (`timestamp`, `counter`, `channel1`, ...)."""
 
-RangeReader = Callable[[int, int], np.ndarray]
-"""Reads values `start` to `stop` (valid, `start <= stop`) of a one-dimensional channel (quality)."""
-
-
 def _text(value: Any) -> str | None:
     return None if value is None else str(value)
-
-
-def _bounds(start: int, stop: int | None, length: int) -> tuple[int, int]:
-    """`start`/`stop` as a valid range of `0..length` (like a slice, clamped to the length; `stop=None` is the
-    end). Raises `ValueError` for a negative bound."""
-    if start < 0 or (stop is not None and stop < 0):
-        raise ValueError(f"start and stop must not be negative, got {start} and {stop}")
-    stop = length if stop is None else min(stop, length)
-    start = min(start, length)
-    return start, max(start, stop)
-
-
-def _chunks(length: int, size: int) -> Iterator[tuple[int, int]]:
-    if size <= 0:
-        raise ValueError(f"chunk size must be positive, got {size}")
-    for start in range(0, length, size):
-        yield start, min(start + size, length)
 
 
 def _length(ds: h5py.Dataset) -> int:
@@ -153,71 +133,6 @@ def _file_kind(path: str) -> Literal["hdf5", "tdms"]:
     if head.startswith(_TDMS_SIGNATURE):
         return "tdms"
     raise ValueError(f"{path!r} is neither an HDF5 nor a TDMS file")
-
-
-# ── the sample grid, in chunks ───────────────────────────────────────────────
-
-
-@dataclasses.dataclass(frozen=True)
-class _CounterScan:
-    """What one pass over a packet counter found (in chunks of `chunk_rows`).
-
-    `lost_at[k]` is the number of packets lost before row `k * chunk_rows` (counting the gap right before it);
-    a row's position on the grid is `row + rows_per_packet * (packets lost before it)`. `boundaries` counts the
-    rows whose counter differs from the one before (a new packet), `first`/`last` are the first and last of
-    them, and `interior` the distinct distances between consecutive ones (the packet sizes, see
-    `Source.rows_per_packet`)."""
-
-    chunk_rows: int
-    lost_at: np.ndarray
-    lost: int
-    boundaries: int
-    first: int | None
-    last: int | None
-    interior: frozenset[int]
-
-
-def _scan_counter(read: RangeReader, rows: int, chunk_rows: int) -> _CounterScan:
-    lost_at: list[int] = []
-    lost = 0
-    previous: int | None = None
-    first: int | None = None
-    last: int | None = None
-    boundaries = 0
-    interior: set[int] = set()
-    for begin, end in _chunks(rows, chunk_rows):
-        values = np.asarray(read(begin, end)).astype(np.int64)
-        if values.size == 0:
-            break
-        if previous is None:
-            extended = values
-            per_row = np.concatenate((np.zeros(1, dtype=np.int64), _lost_packets(extended)))
-            offset = begin
-        else:
-            extended = np.concatenate((np.array([previous], dtype=np.int64), values))
-            per_row = _lost_packets(extended)
-            offset = begin - 1
-        lost_at.append(lost + int(per_row[0]))
-        lost += int(per_row.sum())
-        changes = np.flatnonzero(np.diff(extended) != 0).astype(np.int64) + 1 + offset
-        if changes.size:
-            sequence = changes if last is None else np.concatenate((np.array([last], dtype=np.int64), changes))
-            if sequence.size > 1 and len(interior) <= _MAX_RUN_LENGTHS:
-                interior.update(int(value) for value in np.unique(np.diff(sequence)))
-            if first is None:
-                first = int(changes[0])
-            last = int(changes[-1])
-            boundaries += int(changes.size)
-        previous = int(values[-1])
-    return _CounterScan(
-        chunk_rows=chunk_rows,
-        lost_at=np.asarray(lost_at, dtype=np.int64),
-        lost=lost,
-        boundaries=boundaries,
-        first=first,
-        last=last,
-        interior=frozenset(interior),
-    )
 
 
 # ── lazy access ──────────────────────────────────────────────────────────────
@@ -261,7 +176,7 @@ class ArrayTable:
         return _chunks(self.row_count, size)
 
 
-class ArraySource:
+class ArraySource(GridMixin):
     """One source of an open file, read by slices of rows.
 
     Every read takes `start` and `stop` (rows, `stop=None` is the end; clamped to the length, never negative)
@@ -393,81 +308,6 @@ class ArraySource:
         if legacy is not None and "signal_loss_percentage" in legacy:
             return bool(legacy.get("signal_loss_measured", False))
         return self.has_counter
-
-    # ── the sample grid ──────────────────────────────────────────────────
-
-    def _counter_values(self, start: int, stop: int) -> np.ndarray:
-        return np.asarray(self.column_reader("counter", start, stop)).astype(np.int64)
-
-    def _counter_scan(self) -> _CounterScan:
-        if self._scan is None:
-            self._scan = _scan_counter(self._counter_values, self.row_count, SCAN_ROWS)
-        return self._scan
-
-    def rows_per_packet(self) -> int:
-        """As `Source.rows_per_packet`: how many rows one packet carries (1 without a counter). Raises
-        `ValueError` for a source without rows or with packets of different sizes."""
-        if not self.has_counter:
-            if self.row_count > 0:
-                return 1
-            raise ValueError("cannot infer rows per packet from an empty counter")
-        scan = self._counter_scan()
-        if scan.boundaries < 2:
-            if scan.first is None:
-                return self.row_count
-            return max(scan.first, self.row_count - scan.first)
-        if len(scan.interior) != 1:
-            raise ValueError(f"inconsistent rows per packet in counter: run lengths {sorted(scan.interior)}")
-        return next(iter(scan.interior))
-
-    def sample_index(self, start: int = 0, stop: int | None = None) -> np.ndarray:
-        """The positions on the gap-free sample grid of rows `start` to `stop` (int64), as
-        `Source.sample_index()[start:stop]`. Raises like `rows_per_packet`."""
-        start, stop = _bounds(start, stop, self.row_count)
-        if stop == start:
-            return np.empty(0, dtype=np.int64)
-        if not self.has_counter:
-            return np.arange(start, stop, dtype=np.int64)
-        per_packet = self.rows_per_packet()
-        scan = self._counter_scan()
-        chunk = start // scan.chunk_rows
-        base = chunk * scan.chunk_rows
-        values = self._counter_values(max(base - 1, 0), stop)
-        gaps = _lost_packets(values)
-        per_row = gaps if base > 0 else np.concatenate((np.zeros(1, dtype=np.int64), gaps))
-        lost = scan.lost_at[chunk] - per_row[0] + np.cumsum(per_row)
-        return np.arange(start, stop, dtype=np.int64) + per_packet * lost[start - base :]
-
-    def grid_length(self) -> int:
-        """The length of the gap-free sample grid (`sample_index()[-1] + 1`; 0 for a source without rows). The
-        grid of a source and its preprocessed table have the same length."""
-        if self.row_count == 0:
-            return 0
-        return int(self.sample_index(self.row_count - 1, self.row_count)[0]) + 1
-
-    def filled_mask(self, start: int = 0, stop: int | None = None) -> np.ndarray:
-        """Positions `start` to `stop` of the grid (not rows: `stop=None` is `grid_length()`): `True` where no
-        row was received (lost packets), as `Source.filled_mask()[start:stop]`."""
-        start, stop = _bounds(start, stop, self.grid_length())
-        mask = np.ones(stop - start, dtype=bool)
-        if stop == start:
-            return mask
-        if not self.has_counter:
-            mask[:] = False
-            return mask
-        per_packet = self.rows_per_packet()
-        scan = self._counter_scan()
-        grid_starts = np.arange(scan.lost_at.size, dtype=np.int64) * scan.chunk_rows + per_packet * scan.lost_at
-        row = (int(np.searchsorted(grid_starts, start, side="right")) - 1) * scan.chunk_rows
-        while row < self.row_count:
-            end = min(row + scan.chunk_rows, self.row_count)
-            index = self.sample_index(row, end)
-            inside = index[(index >= start) & (index < stop)]
-            mask[inside - start] = False
-            if int(index[-1]) >= stop - 1:
-                break
-            row = end
-        return mask
 
 
 class ArrayDataset:

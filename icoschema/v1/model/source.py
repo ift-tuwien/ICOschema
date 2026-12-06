@@ -32,6 +32,8 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from icoschema._grid import _lost_packets
+
 from ..schema.generated import dataset as generated
 
 # The ADC's clock in Hz and its default (prescaler, acquisition time,
@@ -43,16 +45,6 @@ DEFAULT_ADC_SETTINGS = (2, 8, 64)
 # Files saved by icocompute from TDMS files before `Source.sampling_frequency` and `Source.quality` existed
 # keep the rate and the loss as JSON under this key of `post_metadata`; `Source` still understands it.
 LEGACY_TDMS_KEY = "tdms"
-
-
-def _lost_packets(counter: np.ndarray) -> np.ndarray:
-    """Packets dropped between each pair of consecutive rows (length
-    `len(counter) - 1`), from gaps in the 8-bit wrapping packet counter."""
-    gaps = np.diff(counter) - 1
-    gaps[gaps == -1] = 0  # counter repeated (no increment): same packet
-    gaps[gaps == -256] = 0  # clean wraparound 255 -> 0
-    gaps[gaps < 0] += 256  # wraparound with loss
-    return gaps
 
 
 class Source(generated.Source):

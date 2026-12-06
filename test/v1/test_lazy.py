@@ -12,8 +12,8 @@ import h5py
 import numpy as np
 import pytest
 
+from icoschema import _grid
 from icoschema import v1 as api
-from icoschema.v1.storage import lazy
 
 from .synthetic_files import DATA_DIR, hdf5_name
 
@@ -211,12 +211,12 @@ def write(path: Path, counter: list[int]) -> None:
 LOST = {0, 5, 6, 7, 100, *range(300, 311), 999, 1500, *range(1700, 1950), 2999}
 
 
-@pytest.mark.parametrize("scan_rows", [7, 1000, lazy.SCAN_ROWS])
+@pytest.mark.parametrize("scan_rows", [7, 1000, _grid.SCAN_ROWS])
 @pytest.mark.parametrize("rows_per_packet", [1, 3])
 def test_the_grid_of_a_recording_with_lost_packets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan_rows: int, rows_per_packet: int
 ) -> None:
-    monkeypatch.setattr(lazy, "SCAN_ROWS", scan_rows)
+    monkeypatch.setattr(_grid, "SCAN_ROWS", scan_rows)
     path = tmp_path / "lossy.hdf5"
     write(path, counter_with_losses(3000, rows_per_packet, LOST))
     source = api.DatasetBundle.from_hdf5(str(path)).recording.only_source()
