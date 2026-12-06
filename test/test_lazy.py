@@ -149,6 +149,9 @@ def test_an_unknown_node_or_file_is_refused(tmp_path: Path) -> None:
 # ── list_tree: pages and previews; read_node ─────────────────────────────────
 
 
+ROOMY = icoschema.Limits(max_nodes=1000)  # many_children has more nodes than the default allows
+
+
 def many_children(tmp_path: Path) -> Path:
     path = tmp_path / "many.hdf5"
     with h5py.File(path, "w") as f:
@@ -166,18 +169,18 @@ def many_children(tmp_path: Path) -> Path:
 
 def test_children_are_listed_a_page_at_a_time(tmp_path: Path) -> None:
     path = many_children(tmp_path)
-    page = icoschema.list_tree(path, "/steps", offset=100, limit=50)
+    page = icoschema.list_tree(path, "/steps", offset=100, limit=50, limits=ROOMY)
     assert page.total == 250 and (page.offset, page.limit) == (100, 50)
     assert [child.name for child in page.children] == [f"step{index:04d}" for index in range(100, 150)]
-    assert len(icoschema.list_tree(path, "/steps", offset=240, limit=50).children) == 10
-    assert icoschema.list_tree(path, "/steps", offset=300).children == ()
-    whole = icoschema.list_tree(path, "/steps")
+    assert len(icoschema.list_tree(path, "/steps", offset=240, limit=50, limits=ROOMY).children) == 10
+    assert icoschema.list_tree(path, "/steps", offset=300, limits=ROOMY).children == ()
+    whole = icoschema.list_tree(path, "/steps", limits=ROOMY)
     assert whole.total == len(whole.children) == 250 and whole.limit == icoschema.Limits().max_children
-    assert icoschema.list_tree(path, "/matrix").total == 0
+    assert icoschema.list_tree(path, "/matrix", limits=ROOMY).total == 0
     assert json.loads(json.dumps(page.to_dict()))["total"] == 250
     for bad in ({"offset": -1}, {"limit": -1}, {"preview": -1}):
         with pytest.raises(ValueError, match="negative"):
-            icoschema.list_tree(path, "/steps", **bad)
+            icoschema.list_tree(path, "/steps", **bad, limits=ROOMY)
 
 
 def test_tdms_children_are_paged_too() -> None:
@@ -190,7 +193,7 @@ def test_a_preview_shows_the_first_values_and_reads_no_others(tmp_path: Path) ->
     path = many_children(tmp_path)
     tracemalloc.start()
     try:
-        children = by_name(icoschema.list_tree(path, preview=5))
+        children = by_name(icoschema.list_tree(path, preview=5, limits=ROOMY))
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
@@ -202,9 +205,9 @@ def test_a_preview_shows_the_first_values_and_reads_no_others(tmp_path: Path) ->
     assert children["empty"].preview == [] and not children["empty"].preview_truncated
     assert children["null"].preview == []
     assert children["steps"].preview is None  # a group
-    assert icoschema.list_tree(path, "/matrix", preview=100).node.preview == list(range(12))
-    assert icoschema.list_tree(path).children[0].preview is None  # not asked for
-    json.dumps(icoschema.list_tree(path, preview=5).to_dict())
+    assert icoschema.list_tree(path, "/matrix", preview=100, limits=ROOMY).node.preview == list(range(12))
+    assert icoschema.list_tree(path, limits=ROOMY).children[0].preview is None  # not asked for
+    json.dumps(icoschema.list_tree(path, preview=5, limits=ROOMY).to_dict())
 
 
 def test_a_preview_of_a_table_has_a_row_per_value() -> None:
@@ -225,23 +228,23 @@ def test_a_preview_of_a_tdms_channel() -> None:
 
 def test_read_node_reads_a_slice_of_any_dataset(tmp_path: Path) -> None:
     path = many_children(tmp_path)
-    matrix = icoschema.read_node(path, "/matrix", 1)
+    matrix = icoschema.read_node(path, "/matrix", 1, limits=ROOMY)
     assert matrix.values == [[4, 5, 6, 7], [8, 9, 10, 11]] and (matrix.start, matrix.stop) == (1, 3)
     assert matrix.shape == (3, 4) and matrix.dtype == "int32"
-    capped = icoschema.read_node(path, "matrix", 0, None, max_values=9)  # two rows of four fit
+    capped = icoschema.read_node(path, "matrix", 0, None, max_values=9, limits=ROOMY)  # two rows of four fit
     assert (capped.start, capped.stop, len(capped.values)) == (0, 2, 2)
-    assert icoschema.read_node(path, "/scalar").values == [2.5]
-    assert icoschema.read_node(path, "/text").values == ["x" * 500, "short"]  # not cut
-    assert icoschema.read_node(path, "/empty").values == []
-    assert icoschema.read_node(path, "/matrix", 5, 9).values == []
+    assert icoschema.read_node(path, "/scalar", limits=ROOMY).values == [2.5]
+    assert icoschema.read_node(path, "/text", limits=ROOMY).values == ["x" * 500, "short"]  # not cut
+    assert icoschema.read_node(path, "/empty", limits=ROOMY).values == []
+    assert icoschema.read_node(path, "/matrix", 5, 9, limits=ROOMY).values == []
     with pytest.raises(ValueError, match="max_values"):
-        icoschema.read_node(path, "/huge", 0, 1)
+        icoschema.read_node(path, "/huge", 0, 1, limits=ROOMY)
     with pytest.raises(ValueError, match="not a dataset"):
-        icoschema.read_node(path, "/steps")
+        icoschema.read_node(path, "/steps", limits=ROOMY)
     with pytest.raises(KeyError):
-        icoschema.read_node(path, "/nope")
+        icoschema.read_node(path, "/nope", limits=ROOMY)
     with pytest.raises(ValueError, match="negative"):
-        icoschema.read_node(path, "/matrix", -1)
+        icoschema.read_node(path, "/matrix", -1, limits=ROOMY)
     json.dumps(matrix.to_dict())
 
 

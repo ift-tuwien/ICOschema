@@ -58,6 +58,8 @@ VERSION_NEUTRAL = {
     "compact",
     "Limits",
     "UnsafeFileError",
+    "default_limits",
+    "set_default_limits",
 }
 
 

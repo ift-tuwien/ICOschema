@@ -52,8 +52,10 @@ class UnsafeFileError(ValueError):
 class Limits:
     """How much the readers read at most (see the module's doc). `None` in a field means no bound."""
 
-    max_nodes: int | None = 100_000
-    """Links in an HDF5 file (groups, datasets, ...: every name in it); a file with more is refused."""
+    max_nodes: int | None = 100
+    """Links in an HDF5 file (groups, datasets, ...: every name in it); a file with more is refused. A
+    recording has about 2 to 15, a long computation chain some dozens; raise it (or use `None`) for a file
+    that is meant to have more."""
     max_depth: int | None = 64
     """Groups nested in an HDF5 file; a file with deeper ones is refused."""
     max_attribute_bytes: int | None = 1 << 20
@@ -68,7 +70,19 @@ class Limits:
     """Bytes `read_node` reads at a time (with `max_values`), and a preview of `list_tree` per node (a 16th)."""
 
 
-DEFAULT_LIMITS = Limits()
+_default_limits = Limits()
+
+
+def default_limits() -> Limits:
+    """The `Limits` every reader uses when it is not given its own (`limits=`)."""
+    return _default_limits
+
+
+def set_default_limits(limits: Limits) -> None:
+    """Replace the `Limits` that readers use when they are not given their own, for the whole process.
+    A server that wants a higher `max_nodes` than the default sets it once at start up."""
+    global _default_limits
+    _default_limits = limits
 
 _HARD = 0  # h5py.h5l.TYPE_HARD
 
@@ -89,14 +103,17 @@ def check_hdf5(f: h5py.File, limits: Limits | None = None) -> None:
     (link and object headers), never a value."""
     import h5py
 
-    limits = limits or DEFAULT_LIMITS
+    limits = limits or default_limits()
     count = 0
 
     def on_link(name: bytes, info: Any) -> tuple[str, str] | None:
         nonlocal count
         count += 1
         if limits.max_nodes is not None and count > limits.max_nodes:
-            return "/", f"has more than {limits.max_nodes} nodes below it (Limits.max_nodes)"
+            return "/", (
+                f"has more than {limits.max_nodes} nodes below it, which is more than this reader processes "
+                f"(Limits.max_nodes = {limits.max_nodes}; pass a higher limit to open the file)"
+            )
         if limits.max_depth is not None and _text(name).count("/") + 1 > limits.max_depth:
             return _path(name), f"is nested deeper than {limits.max_depth} groups (Limits.max_depth)"
         if info.type != _HARD:

@@ -129,7 +129,7 @@ def test_every_reader_and_writer_refuses_a_file_that_reaches_outside(
     with pytest.raises(icoschema.UnsafeFileError) as caught:
         READERS[reader](path, tmp_path, node)
     error = caught.value
-    assert isinstance(error, ValueError)
+    assert issubclass(icoschema.UnsafeFileError, ValueError)
     assert error.node == node and node in str(error)
     assert str(tmp_path) not in str(error) and SECRET.decode() not in str(error)  # no path, no content
     assert Path(path).read_bytes() == before  # a writer changed nothing
@@ -178,14 +178,17 @@ def test_too_many_nodes_or_too_deep_a_nesting_is_refused(tmp_path: Path) -> None
             group = group.create_group(f"level{depth}")
         for index in range(200):
             f.create_group(f"many/n{index}")
-    with pytest.raises(icoschema.UnsafeFileError, match="max_nodes"):
-        icoschema.list_tree(path, limits=icoschema.Limits(max_nodes=100))
+    with pytest.raises(icoschema.UnsafeFileError, match="max_nodes") as too_many:
+        icoschema.list_tree(path)  # the default allows 100
+    assert too_many.value.node == "/"
+    assert "pass a higher limit" in str(too_many.value)
+    assert icoschema.Limits().max_nodes == 100
     with pytest.raises(icoschema.UnsafeFileError, match="max_depth") as caught:
         icoschema.read_header(path, limits=icoschema.Limits(max_depth=5))
     assert caught.value.node.startswith("/deep/level0/level1/level2/level3")
     with pytest.raises(icoschema.UnsafeFileError):
-        icoschema.convert(path, tmp_path / "out.hdf5", limits=icoschema.Limits(max_nodes=100))
-    assert icoschema.list_tree(path, "/many").total == 200  # within the default limits
+        icoschema.convert(path, tmp_path / "out.hdf5")
+    assert icoschema.list_tree(path, "/many", limits=icoschema.Limits(max_nodes=1000)).total == 200  # with a higher limit
 
 
 def test_a_tdms_file_is_not_affected() -> None:
@@ -197,3 +200,21 @@ def test_the_error_is_exported_and_a_value_error() -> None:
     assert issubclass(icoschema.UnsafeFileError, ValueError)
     assert "UnsafeFileError" in icoschema.__all__ and "Limits" in icoschema.__all__
 
+
+
+def test_the_default_limits_can_be_replaced_for_the_process(tmp_path: Path) -> None:
+    path = tmp_path / "f.hdf5"
+    shutil.copy(PACKETS, path)
+    with h5py.File(path, "r+") as f:
+        for index in range(200):
+            f.create_group(f"many/n{index}")
+    before = icoschema.default_limits()
+    with pytest.raises(icoschema.UnsafeFileError, match="max_nodes"):
+        icoschema.list_tree(path)
+    icoschema.set_default_limits(icoschema.Limits(max_nodes=1000))
+    try:
+        assert icoschema.list_tree(path, "/many").total == 200
+    finally:
+        icoschema.set_default_limits(before)
+    with pytest.raises(icoschema.UnsafeFileError, match="max_nodes"):
+        icoschema.list_tree(path)

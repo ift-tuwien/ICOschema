@@ -36,7 +36,7 @@ from typing import Any, Literal
 import numpy as np
 
 from . import _schemas
-from ._safety import DEFAULT_LIMITS, Limits, Oversized, open_hdf5, read_attribute
+from ._safety import Limits, Oversized, default_limits, open_hdf5, read_attribute
 
 NodeKind = Literal["root", "group", "dataset", "channel", "soft_link", "external_link", "datatype"]
 
@@ -511,7 +511,7 @@ def list_tree(
     or target are outside the file, or more nodes than `limits` allow) and `ValueError` for a file that is
     neither HDF5 nor TDMS, or a negative `offset`, `limit` or `preview`."""
     path = os.fspath(path)
-    limits = limits or DEFAULT_LIMITS
+    limits = limits or default_limits()
     _check_page(offset, limit, preview)
     if _file_kind(path) == "hdf5":
         return _hdf5_listing(path, node, offset, limit, preview, limits)
@@ -546,7 +546,7 @@ def read_node(
     neither HDF5 nor TDMS, and `icoschema.UnsafeFileError` (a `ValueError`) for an HDF5 file this package
     refuses (see `list_tree`)."""
     path = os.fspath(path)
-    limits = limits or DEFAULT_LIMITS
+    limits = limits or default_limits()
     if max_values < 1:
         raise ValueError(f"max_values must be positive, got {max_values}")
     if _file_kind(path) == "hdf5":

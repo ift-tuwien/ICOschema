@@ -37,10 +37,10 @@ import h5py
 import numpy as np
 
 from icoschema._safety import (
-    DEFAULT_LIMITS,
     AttributeReader,
     CappedAttributes,
     Limits,
+    default_limits,
     open_hdf5,
 )
 from icoschema._version import software_id
@@ -1194,7 +1194,7 @@ def read_header(path: str | os.PathLike[str], *, limits: Limits | None = None) -
     Raises `ValueError` for a file the full reader refuses, and `icoschema.UnsafeFileError` as
     `icoschema.v2.read_header` does (`limits` as there)."""
     path = os.fspath(path)
-    limits = limits or DEFAULT_LIMITS
+    limits = limits or default_limits()
     if _file_kind(path) == "tdms":
         return _tdms_scan(path)[0]
     with open_hdf5(path, "r", limits) as f:
@@ -1205,7 +1205,7 @@ def open_arrays(path: str | os.PathLike[str], *, limits: Limits | None = None) -
     """The HDF5 (format 1.x or legacy) or TDMS file at `path`, open for slice reads (see `ArrayFile`, `ArraySource`).
     Use it as a context manager: `with open_arrays(path) as arrays: ...`. Refuses a file as `read_header` does."""
     path = os.fspath(path)
-    limits = limits or DEFAULT_LIMITS
+    limits = limits or default_limits()
     if _file_kind(path) == "tdms":
         return _tdms_arrays(path)
     f = open_hdf5(path, "r", limits)

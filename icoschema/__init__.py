@@ -53,7 +53,12 @@ from icoschema import v1, v2
 from icoschema._convert import compact, convert
 from icoschema._lazy import open_arrays, read_header
 from icoschema._read import read, schema_version_of_file
-from icoschema._safety import Limits, UnsafeFileError
+from icoschema._safety import (
+    Limits,
+    UnsafeFileError,
+    default_limits,
+    set_default_limits,
+)
 from icoschema._tree import NodeValues, TreeListing, TreeNode, list_tree, read_node
 
 # The latest schema version is the one whose names are imported here (and `LATEST` in _schemas.py).
@@ -110,6 +115,7 @@ __all__ = [
     "check_computation_key",
     "compact",
     "convert",
+    "default_limits",
     "hdf5_format_versions",
     "list_tree",
     "open_arrays",
@@ -120,6 +126,7 @@ __all__ = [
     "remove_preprocessed",
     "remove_step",
     "schema_version_of_file",
+    "set_default_limits",
     "v1",
     "v2",
 ]

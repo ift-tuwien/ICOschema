@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from . import _schemas, migrate
 from ._durable import fsync_directory, fsync_file
 from ._lazy import open_arrays
-from ._safety import DEFAULT_LIMITS, Limits, open_hdf5
+from ._safety import Limits, default_limits, open_hdf5
 
 if TYPE_CHECKING:
     from .v2 import FileHeader
@@ -101,7 +101,7 @@ def _publish(temporary: str, destination: str) -> None:
 
 def _limits(limits: Limits | None) -> Limits:
     """`limits` for a conversion: every attribute is read, whatever its size (a converted file loses nothing)."""
-    return dataclasses.replace(limits or DEFAULT_LIMITS, max_attribute_bytes=None, max_attributes=None)
+    return dataclasses.replace(limits or default_limits(), max_attribute_bytes=None, max_attributes=None)
 
 
 def _write(source: str, temporary: str, chunk_rows: int, progress: Progress | None, limits: Limits) -> None:

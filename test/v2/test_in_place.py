@@ -683,8 +683,8 @@ def test_another_process_that_has_the_file_open_blocks_a_write(tmp_path: Path, h
         child.stdin.write("\n")
         child.stdin.flush()
         assert child.wait(timeout=60) == 0
-    assert ("held" in DatasetBundle.from_hdf5(path).computations) == (holder == "write")
-    assert "x" not in DatasetBundle.from_hdf5(path).computations
+    assert ("held" in (DatasetBundle.from_hdf5(path).computations or {})) == (holder == "write")
+    assert "x" not in (DatasetBundle.from_hdf5(path).computations or {})
 
 
 # ── a process killed while writing ───────────────────────────────────────────
@@ -717,7 +717,7 @@ def test_a_killed_writer_leaves_a_readable_file(tmp_path: Path) -> None:
         assert STAGING_GROUP in f  # the killed write left its staging group, and nothing in /computations/
 
     bundle, original = DatasetBundle.from_hdf5(path), DatasetBundle.from_hdf5(str(PACKETS))
-    assert "stft" not in bundle.computations
+    assert "stft" not in (bundle.computations or {})
     assert bundle.computations == original.computations and bundle.steps == original.steps
     assert bundle.preserved == original.preserved  # the readers ignore the staging group
     assert v2.read_header(path).preserved_nodes == ()
@@ -725,4 +725,4 @@ def test_a_killed_writer_leaves_a_readable_file(tmp_path: Path) -> None:
     v2.append_computation(path, "x", np.ones(2))
     with h5py.File(path, "r") as f:
         assert STAGING_GROUP not in f
-    assert "x" in DatasetBundle.from_hdf5(path).computations
+    assert "x" in (DatasetBundle.from_hdf5(path).computations or {})

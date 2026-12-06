@@ -180,7 +180,7 @@ raises **`icoschema.UnsafeFileError`** (a `ValueError`) if
 
 - a link is not a hard link (soft, external or user-defined), or
 - a dataset has external storage (`get_external_count() > 0` in its creation property list) or a virtual layout, or
-- the file has more than `Limits.max_nodes` (100 000) links, or groups nested deeper than `Limits.max_depth` (64).
+- the file has more than `Limits.max_nodes` (100; `icoschema.set_default_limits(Limits(...))` changes the default for the process) links, or groups nested deeper than `Limits.max_depth` (64).
 
 The **whole file is refused**, not the node: nothing of it is read, listed, previewed or copied (`convert`
 never materialises external bytes; it writes nothing). Skipping the node instead would let `convert` produce a file
@@ -206,7 +206,7 @@ field means no bound):
 
 | Field | Default | Bounds |
 |---|---|---|
-| `max_nodes` | 100 000 | links in an HDF5 file (more: refused; the check walks 100 000 in about 0.5 s) |
+| `max_nodes` | 100 | links in an HDF5 file (more: refused with `UnsafeFileError`; set a higher `Limits(max_nodes=...)` or `None` to open such a file). A recording has about 2 to 15. The check walks the whole file on every open at about 20 µs per node, so a high limit costs time on every open |
 | `max_depth` | 64 | groups nested in an HDF5 file (deeper: refused; some readers recurse) |
 | `max_attribute_bytes` | 1 MiB | one attribute `read_header`/`open_arrays`/`list_tree` read (larger: left out, flagged) |
 | `max_attributes` | 1000 | attributes (TDMS properties) of one node `list_tree` and the header show |
@@ -236,14 +236,12 @@ Recommendation: 1, with 2's check as its test: the timestamps are there in every
 grid is what every later step is built on. It changes `sample_index`/`grid_length` for affected files, so it
 needs a decision and a note in the release.
 
-**L2: a GPLv3+ runtime dependency.** `rfc3987` 1.3.8 comes in through `linkml[format]` → `jsonschema[format]`.
-`pyproject.toml` lists `linkml>=1.11.1`, but the package itself imports only `linkml_runtime` (the generated
-classes and `migrate.py`); the `linkml` generators are used by `scripts/generate.py`. Options: 1. depend on
-`linkml-runtime` at run time and move `linkml` to the development dependencies (then `sphinx`, `docutils` and
-whatever brings `rfc3987` go too, if `linkml-runtime` doesn't need them itself); 2. keep `linkml` but without
-`[format]` extras reaching `jsonschema[format]`; 3. keep it and make `jsonschema` use `rfc3987-syntax` (MIT)
-instead of `rfc3987`. Recommendation: 1, checked with `uv tree --invert --package rfc3987` and the test suite
-(not done here: it changes the dependencies, which is the owner's call).
+**L2: a GPLv3+ runtime dependency (done on this branch).** `rfc3987` 1.3.8 came in through `linkml[format]` →
+`jsonschema[format]`. The package imports only `linkml_runtime` (the generated classes and `migrate.py`), so
+`pyproject.toml` now depends on `linkml-runtime` and `linkml` (the generators for `scripts/generate.py`) is in the
+development group. `uv tree --no-dev` no longer contains `linkml`, `rfc3987`, `sphinx` or `docutils`; the tests and
+the generated-code check pass. Left for the owner: confirm the licences of what `linkml-runtime` still brings
+(`rdflib`, `jsonschema`, ...).
 
 **B4: in-place writes need no reader open, and nothing waits.** A write while any reader (also in this process)
 has the file open fails with `OSError` (`in-place-writing.md`). The application has to serialise (ICOanalyze: a
@@ -258,9 +256,11 @@ argument is wrong") applied in the next minor release, with the old types listed
 v1 and v2 `lazy.py` are near copies (every fix is made twice, as in this batch); moving the version-neutral grid
 code to one module is worth it before more fixes land.
 
-**Limits defaults.** The defaults above are guesses for a viewer of measurement files (ICOtronic files have tens
-to hundreds of nodes and attributes of a few kB). If real files have more than 100 000 nodes or larger metadata,
-raise them; they are one place (`icoschema._safety.Limits`).
+**Limits defaults.** `max_nodes` is 100 on purpose (owner's decision): a recording has about 2 to 15 nodes, a long
+computation chain some dozens, and every open walks all nodes (about 20 µs each), so a small bound keeps each open
+cheap and refuses a file built to be slow. A server that needs more sets it once with
+`icoschema.set_default_limits(Limits(max_nodes=...))` (ICOanalyze: `ICOANALYZE_MAX_NODES`). The other defaults are
+guesses for a viewer of measurement files (attributes of a few kB); they are in one place (`icoschema._safety.Limits`).
 
 ## What the tests cover
 

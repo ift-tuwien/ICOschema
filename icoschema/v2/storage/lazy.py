@@ -32,10 +32,10 @@ import h5py
 import numpy as np
 
 from icoschema._safety import (
-    DEFAULT_LIMITS,
     AttributeReader,
     CappedAttributes,
     Limits,
+    default_limits,
     open_hdf5,
 )
 from icoschema._version import software_id
@@ -1147,7 +1147,7 @@ def read_header(path: str | os.PathLike[str], *, limits: Limits | None = None) -
     `icoschema._safety`). An attribute larger than `limits.max_attribute_bytes` is not read: see
     `FileHeader.skipped_attributes`."""
     path = os.fspath(path)
-    limits = limits or DEFAULT_LIMITS
+    limits = limits or default_limits()
     if _file_kind(path) == "tdms":
         return _tdms_scan(path)[0]
     with open_hdf5(path, "r", limits) as f:
@@ -1159,7 +1159,7 @@ def open_arrays(path: str | os.PathLike[str], *, limits: Limits | None = None) -
     Use it as a context manager: `with open_arrays(path) as arrays: ...`. Refuses a file as `read_header` does
     (`icoschema.UnsafeFileError`), and reads its header within the same `limits`."""
     path = os.fspath(path)
-    limits = limits or DEFAULT_LIMITS
+    limits = limits or default_limits()
     if _file_kind(path) == "tdms":
         return _tdms_arrays(path)
     f = open_hdf5(path, "r", limits)
