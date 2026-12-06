@@ -58,6 +58,7 @@ VERSION_NEUTRAL = {
     "compact",
     "Limits",
     "FileBusyError",
+    "GapReport",
     "UnsafeFileError",
     "default_limits",
     "set_default_limits",

@@ -131,6 +131,7 @@ does: half of the counter's period, so that any jitter of the timestamps below t
 while a gap of 256 * k lost packets (256 and more) always does."""
 
 _MIN_REFERENCE_PACKETS = 8  # packet intervals needed to know the usual one
+_REFERENCE_ROWS = 4096  # rows at the start the usual interval is taken from (at least)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -169,9 +170,9 @@ def _packet_starts(counter: np.ndarray, previous: int | None, offset: int) -> np
 
 
 def _usual_interval(counter: RangeReader, timestamps: RangeReader, rows: int, chunk_rows: int) -> float | None:
-    """The median time between two consecutive packets without loss in the first chunk, in the unit of the
+    """The median time between two consecutive packets without loss at the start of the source, in the unit of the
     timestamps; `None` if there are too few of them (or the time does not advance)."""
-    end = min(rows, chunk_rows)
+    end = min(rows, max(chunk_rows, _REFERENCE_ROWS))
     values = np.asarray(counter(0, end)).astype(np.int64)
     starts = _packet_starts(values, None, 0)
     if starts.size < _MIN_REFERENCE_PACKETS + 1:
@@ -186,7 +187,7 @@ def _usual_interval(counter: RangeReader, timestamps: RangeReader, rows: int, ch
 
 def find_suspect_gaps(counter: RangeReader, timestamps: RangeReader | None, rows: int, chunk_rows: int) -> GapReport:
     """The `GapReport` of a source of `rows` rows whose counter and (microsecond) timestamps are read by the two
-    readers: one pass over both in chunks of `chunk_rows`, after one over the first chunk for the usual packet
+    readers: one pass over both in chunks of `chunk_rows`, after one over the first rows for the usual packet
     interval. The counter alone gives the packet sizes; the timestamps only the hidden gaps, and they never
     count a lost packet."""
     if rows == 0:
@@ -233,6 +234,14 @@ def find_suspect_gaps(counter: RangeReader, timestamps: RangeReader | None, rows
     )
 
 
+def suspect_gaps_of(counter: np.ndarray, timestamps: np.ndarray) -> GapReport:
+    """`find_suspect_gaps` of a counter and timestamps held in memory."""
+    values = counter.astype(np.int64)
+    return find_suspect_gaps(
+        lambda start, stop: values[start:stop], lambda start, stop: timestamps[start:stop], values.size, SCAN_ROWS
+    )
+
+
 class GridMixin:
     """The sample grid and the gap warning of an `ArraySource` of any schema version: it needs `row_count`,
     `has_counter`, a `column_reader` and the attribute `_scan`."""
@@ -270,7 +279,10 @@ class GridMixin:
                 return self.row_count
             return max(scan.first, self.row_count - scan.first)
         if len(scan.interior) != 1:
-            raise ValueError(f"inconsistent rows per packet in counter: run lengths {sorted(scan.interior)}")
+            raise ValueError(
+                f"inconsistent rows per packet in counter: run lengths {sorted(scan.interior)} "
+                "(a gap of 255 mod 256 lost packets looks like this: see suspect_gaps())"
+            )
         return next(iter(scan.interior))
 
     def sample_index(self, start: int = 0, stop: int | None = None) -> np.ndarray:

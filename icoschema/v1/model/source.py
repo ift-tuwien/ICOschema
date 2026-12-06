@@ -32,7 +32,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
-from icoschema._grid import _lost_packets
+from icoschema._grid import GapReport, _lost_packets, suspect_gaps_of
 
 from ..schema.generated import dataset as generated
 
@@ -170,6 +170,17 @@ class Source(generated.Source):
         total_received = int(np.count_nonzero(np.diff(counter))) + 1
         return (total_lost / (total_received + total_lost)) * 100
 
+    def suspect_gaps(self) -> GapReport:
+        """Signs of lost packets the 8-bit counter cannot count: a gap of 256 * k lost packets looks like no gap
+        (the grid is too short and the later timestamps are shifted), and one of 255 (mod 256) makes two packets
+        look like one (`rows_per_packet` raises). A warning only: the grid is always counted from the counter,
+        never from the timestamps; they are used just to notice a packet that arrived far later than the
+        counter explains (a heuristic: a stalled connection that delivers late looks the same). An empty
+        report (`suspect` is False) for a source without a counter. See `GapReport`."""
+        if not self.has_counter:
+            return GapReport()
+        return suspect_gaps_of(np.asarray(self.counter), np.asarray(self.timestamps))
+
     def rows_per_packet(self) -> int:
         """Number of rows sharing each counter value, i.e. how many rows one
         packet carries (e.g. 3 for a 1-channel recording, 1 for a 3-channel
@@ -194,7 +205,10 @@ class Source(generated.Source):
             return int(run_lengths.max())
         distinct = np.unique(interior)
         if distinct.size != 1:
-            raise ValueError(f"inconsistent rows per packet in counter: run lengths {distinct.tolist()}")
+            raise ValueError(
+                f"inconsistent rows per packet in counter: run lengths {distinct.tolist()} "
+                "(a gap of 255 mod 256 lost packets looks like this: see suspect_gaps())"
+            )
         return int(distinct[0])
 
     def sample_index(self) -> np.ndarray:

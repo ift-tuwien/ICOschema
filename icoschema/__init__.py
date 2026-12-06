@@ -51,6 +51,7 @@ from icoschema import v1, v2
 
 # Version-neutral: open a file of any schema version (as the latest one).
 from icoschema._convert import compact, convert
+from icoschema._grid import GapReport
 from icoschema._lazy import open_arrays, read_header
 from icoschema._read import read, schema_version_of_file
 from icoschema._safety import (
@@ -101,6 +102,7 @@ __all__ = [
     "FileBusyError",
     "FileHeader",
     "FormatVersion",
+    "GapReport",
     "Limits",
     "NodeValues",
     "PreprocessedRecording",
