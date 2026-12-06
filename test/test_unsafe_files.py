@@ -95,6 +95,8 @@ READERS: dict[str, Callable[[str, Path, str], object]] = {
     "read_header": lambda path, _tmp, _node: icoschema.read_header(path),
     "open_arrays": lambda path, _tmp, _node: icoschema.open_arrays(path),
     "v2.read_header": lambda path, _tmp, _node: v2.read_header(path),
+    "read": lambda path, _tmp, _node: icoschema.read(path),
+    "from_hdf5": lambda path, _tmp, _node: v2.DatasetBundle.from_hdf5(path),
     "list_tree root": lambda path, _tmp, _node: icoschema.list_tree(path, "/", preview=100),
     "list_tree node": lambda path, _tmp, node: icoschema.list_tree(path, node, preview=100),
     "read_node": lambda path, _tmp, node: icoschema.read_node(path, node),

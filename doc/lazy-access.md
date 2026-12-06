@@ -191,13 +191,10 @@ error names the node by its path in the HDF5 file (`error.node`, e.g. `'/leak'`)
 A writer checks the file read-only first, so a refused file is not changed (opening an HDF5 file for writing
 changes its superblock). A TDMS file has nothing of the kind.
 
-Not covered: the full readers on `main` (`icoschema.read`, `DatasetBundle.from_hdf5`/`from_file`,
-`Recording.from_hdf5`, `migrate.convert_file`) are not changed by this branch and **have the same hole**: a dataset
-with external storage or a virtual layout among the nodes they preserve is read into `bundle.preserved` and written
-by `to_hdf5` (checked: the secret bytes end up in the written file), and an external link in a modelled place
-(e.g. the primary table) is followed. Soft and external links among preserved nodes are copied as links, by
-design (a test on `main` checks that a soft link survives a round trip). An application that reads untrusted files
-uses the functions of this page, or calls `icoschema._safety.check_hdf5` on the open file first.
+The full readers (`icoschema.read`, `DatasetBundle.from_hdf5`/`from_file`, `Recording.from_hdf5`,
+`migrate.convert_file`) check the file the same way and refuse it with `UnsafeFileError`, so nothing outside the
+file is ever read or copied into a bundle. A soft link among the nodes of a file is refused there too: it is no
+longer carried through a round trip as a preserved node.
 
 ## Limits
 
@@ -216,29 +213,6 @@ field means no bound):
 
 `convert` and `compact` use only `max_nodes` and `max_depth` of their `limits`: they read every attribute, so a
 converted file loses nothing. The in-place writers and the attachment functions use the defaults.
-
-## Open design questions for the owner
-
-These came up in the review of this branch (W3, ICOtronic-Suite-results `docs/redesign/notes/W3-review.md`). They
-change behaviour or the dependencies, so they are left as they are until decided.
-
-**B2 (done): the 8-bit packet counter can't tell some losses apart.** Lost packets are counted from the counter
-only (the timestamps of a Bluetooth recording vary far too much), so a gap of exactly 256 * k lost packets looks
-like no gap (the grid is too short, later timestamps shift without an error) and one of 255 (mod 256) makes two
-packets look like one (`rows_per_packet` and the preprocessing raise). `Source.suspect_gaps()` and
-`ArraySource.suspect_gaps()` return an `icoschema.GapReport` that warns of both: `inconsistent_run_lengths` (from
-the counter alone) and `hidden_gaps` / `first_hidden_row` (a packet interval the timestamps place at least 128
-packets later than the counter explains; a heuristic, so a connection that stalls and then delivers everything late
-is flagged too). The grid itself never changes. It is a method and not a header field because it needs a pass
-over the counter and the timestamps, which a header read does not do.
-
-**B4 (done): in-place writes need no reader open, and nothing waits.** Keeping serialisation the application's job
-(ICOanalyze: a per-file reader/writer lock); a file in use raises `icoschema.FileBusyError`, an `OSError` that
-only HDF5's file locking raises, so "busy, try again" differs from a real I/O error. No `wait=` option.
-
-**B8 (done): error types.** `KeyError` for "no such thing" (source, step, picture, file, column, quality channel,
-computation, node), `ValueError` for "this file or argument is wrong". The sites that changed are listed in
-`doc/releases/unreleased.md`. The grid code of the v1 and v2 lazy readers is one module now (`icoschema/_grid.py`).
 
 **Limits defaults.** `max_nodes` is 100 on purpose (owner's decision): a recording has about 2 to 15 nodes, a long
 computation chain some dozens, and every open walks all nodes (about 20 µs each), so a small bound keeps each open

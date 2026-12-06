@@ -655,8 +655,6 @@ classDiagram
 ## Open questions
 
 - All channels of one `Source` share one `timestamp`/`counter` array set, i.e. one sample rate per source. Mixing sensors with different data rates on different channels of the same STU/STH combination isn't representable — would likely need a per-channel rate/timestamp. Different *sources* may have different rates.
-- The 8-bit packet counter, a GPLv3+ dependency (`rfc3987` via `linkml`), waiting for a busy file, error types and
-  the defaults of `Limits`: see "Open design questions for the owner" in [doc/lazy-access.md](doc/lazy-access.md).
 
 ## Development
 

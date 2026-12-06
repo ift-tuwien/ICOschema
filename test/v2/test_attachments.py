@@ -179,7 +179,6 @@ def with_extras(path: str) -> None:
         notes.create_dataset("text", data="hello")
         notes.create_dataset("table", data=np.array([(1, 2.5), (2, 3.5)], dtype=[("a", "i4"), ("b", "f8")])).attrs["x"] = 1
         f.create_dataset("scratch", data=np.arange(100, dtype="<i2"))
-        f["alias"] = h5py.SoftLink("/scratch")
         f[f.attrs["primary_table"]].attrs["empty"] = h5py.Empty("f")
 
 
@@ -194,7 +193,6 @@ def check_extras(path: str) -> None:
         assert f["notes/table"][()].tolist() == [(1, 2.5), (2, 3.5)] and f["notes/table"].attrs["x"] == 1
         np.testing.assert_array_equal(f["scratch"][()], np.arange(100, dtype="<i2"))
         assert f["scratch"].dtype == np.dtype("<i2")
-        assert isinstance(f.get("alias", getlink=True), h5py.SoftLink) and f.get("alias", getlink=True).path == "/scratch"
 
 
 def test_unknown_attributes_and_nodes_survive_a_round_trip(tmp_path: Path, caplog) -> None:

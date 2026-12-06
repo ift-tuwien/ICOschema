@@ -20,6 +20,10 @@ Everything here is new since 0.4.2; `doc/lazy-access.md` gives the reasons.
 
 ## Changed
 
+- The full readers (`icoschema.read`, `DatasetBundle.from_hdf5`/`from_file`, `Recording.from_hdf5`,
+  `migrate.convert_file`) refuse a file that reaches outside itself, as the lazy readers do (`UnsafeFileError`). A
+  soft link among the preserved nodes of a file is therefore refused instead of being copied as a link.
+
 - `linkml` is a development dependency only; the package no longer installs it.
 - **Error types follow one rule: `KeyError` for "no such thing", `ValueError` for "this file or argument is
   wrong".** These raised `ValueError` before and now raise `KeyError`; code that catches `ValueError` for them
