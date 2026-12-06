@@ -66,6 +66,7 @@ from .hdf5 import (
     _SOURCE_NAME_ATTR,
     _SOURCES_GROUP,
     _STEPS_GROUP,
+    STAGING_GROUP,
     FormatSpec,
     _decode,
     _file_format,
@@ -851,6 +852,7 @@ def _hdf5_scan(f: h5py.File, path: str) -> _Hdf5Scan:
     source_children = {table_name, "sensors", _QUALITY_DATASET, preprocessed_name}
     known_root = {name for name in (_COMPUTATIONS_GROUP, _STEPS_GROUP) if isinstance(f.get(name), h5py.Group)}
     known_root |= {_SOURCES_GROUP} if multiple else source_children
+    known_root.add(STAGING_GROUP)  # what a killed in-place write left (see in_place.py)
     found = _attachments(f, known_root)
     preserved = [name for name in f if name not in known_root and name not in found.claimed]
     if multiple:
@@ -907,6 +909,15 @@ def _hdf5_range(ds: h5py.Dataset) -> RangeReader:
 
 def _hdf5_arrays(f: h5py.File, path: str) -> ArrayFile:
     scan = _hdf5_scan(f, path)
+    computations = {
+        computation.key: ArrayDataset(computation, scan.computations[computation.key])
+        for computation in scan.header.computations
+    }
+    return ArrayFile(scan.header, hdf5_sources(scan), computations, on_close=f.close)
+
+
+def hdf5_sources(scan: _Hdf5Scan) -> dict[str, ArraySource]:
+    """The sources of a scanned HDF5 file for slice reads, by name (they read the file while it is open)."""
     sources: dict[str, ArraySource] = {}
     for source in scan.sources:
         table = None
@@ -919,11 +930,7 @@ def _hdf5_arrays(f: h5py.File, path: str) -> ArrayFile:
             _hdf5_range(source.quality) if source.quality is not None else None,
             table,
         )
-    computations = {
-        computation.key: ArrayDataset(computation, scan.computations[computation.key])
-        for computation in scan.header.computations
-    }
-    return ArrayFile(scan.header, sources, computations, on_close=f.close)
+    return sources
 
 
 # ── TDMS ─────────────────────────────────────────────────────────────────────

@@ -35,6 +35,11 @@ test/
    version (that is how `_schemas.file_schema_version` picks the version a file is read with). Replace the registry
    in `v2/storage/hdf5.py` (`_FORMATS`) with the `2.x` layouts, and the `FormatVersion` literal with it; the same for
    TDMS if it changes.
+   The writes into a file in place (`storage/attachments.py`, `storage/in_place.py`, see doc/in-place-writing.md)
+   come with the copy and write only files of their own schema version: change the check in `attachments._open`
+   (it accepts format versions starting with "2.") to the new major, and keep "migrate it first" as the answer for
+   older files. Their top-level names (`icoschema.append_computation`, ...) follow the latest pointer like the
+   others.
 4. **Adapt `test/v2/`:** regenerate the stored files (`cd test && uv run python -m v2.synthetic_files`) after
    changing the generator in `test/v2/synthetic_files.py`, and update the tests to the new schema.
 5. **Migrations** between versions (a v1 file read as v2, a v2 bundle written as v1) belong to neither version:

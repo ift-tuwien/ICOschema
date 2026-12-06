@@ -22,7 +22,7 @@ def scratch_copy(tmp_path: Path) -> Path:
         shutil.copytree(
             ROOT / directory,
             tmp_path / directory,
-            ignore=shutil.ignore_patterns("__pycache__", "v[2-9]*"),
+            ignore=shutil.ignore_patterns("__pycache__"),
         )
     shutil.copy(ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
     return tmp_path
@@ -30,31 +30,33 @@ def scratch_copy(tmp_path: Path) -> Path:
 
 def test_the_scaffold_copies_the_version_and_registers_it(tmp_path: Path) -> None:
     root = scratch_copy(tmp_path)
-    assert script.scaffold(root) == (1, 2)
-    assert (root / "icoschema" / "v2" / "schema" / "dataset.yaml").exists()
-    assert (root / "test" / "v2" / "data").is_dir()
-    assert '    2: "icoschema.v2",' in (root / "icoschema" / "_schemas.py").read_text()
-    assert "icoschema.v1" not in "".join(
+    newest = max(script.versions(root))
+    new = newest + 1
+    assert script.scaffold(root) == (newest, new)
+    assert (root / "icoschema" / f"v{new}" / "schema" / "dataset.yaml").exists()
+    assert (root / "test" / f"v{new}" / "data").is_dir()
+    assert f'    {new}: "icoschema.v{new}",' in (root / "icoschema" / "_schemas.py").read_text()
+    assert f"icoschema.v{newest}" not in "".join(
         p.read_text(encoding="utf-8")
-        for p in (root / "icoschema" / "v2").rglob("*.py")
+        for p in (root / "icoschema" / f"v{new}").rglob("*.py")
         if "generated" not in p.parts
     )
 
 
 def test_a_scaffolded_version_made_the_latest_passes_its_tests(tmp_path: Path) -> None:
     root = scratch_copy(tmp_path)
-    script.scaffold(root)
+    old, new = script.scaffold(root)
     # the documented move of the latest pointer
     schemas = root / "icoschema" / "_schemas.py"
     schemas.write_text(
-        re.sub(r"LATEST: int = 1", "LATEST: int = 2", schemas.read_text())
+        re.sub(rf"LATEST: int = {old}\b", f"LATEST: int = {new}", schemas.read_text())
     )
     init = root / "icoschema" / "__init__.py"
-    text = init.read_text().replace(
-        "from icoschema import v1\n", "from icoschema import v1, v2\n"
+    text = re.sub(
+        r"^(from icoschema import v1(, v\d+)*)$", rf"\1, v{new}", init.read_text(), count=1, flags=re.MULTILINE
     )
     init.write_text(
-        text.replace("from icoschema.v1 import (", "from icoschema.v2 import (")
+        text.replace(f"from icoschema.v{old} import (", f"from icoschema.v{new} import (")
     )
 
     result = subprocess.run(
@@ -67,7 +69,7 @@ def test_a_scaffolded_version_made_the_latest_passes_its_tests(tmp_path: Path) -
             "-p",
             "no:cacheprovider",
             "test/test_schemas.py",
-            "test/v2",
+            f"test/v{new}",
         ],
         cwd=root,
         env={**os.environ, "PYTHONPATH": str(root)},

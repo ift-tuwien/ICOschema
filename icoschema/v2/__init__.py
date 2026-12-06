@@ -10,6 +10,12 @@ Pin the schema version by importing it from here rather than from the top-level 
 alias of the latest schema version. A newer schema version is a package of its own next to this one, with the
 same layout, so code importing `icoschema.v2` keeps the classes, and the type checking, it was written against.
 
+To add results to a file on disk without loading it (see doc/in-place-writing.md):
+
+    v2.append_computation("some_file.hdf5", "rms/channel1", rms_array, unit="g", produced_by="rms")
+    v2.append_step("some_file.hdf5", v2.ComputationStep(node="rms", step_index=0, producer="rms",
+                                                        output_keys=["rms/channel1"]))
+
 This package is self-contained: everything in it imports from the rest of the package only relatively (the one
 exception is the version-neutral `icoschema._version`), so that the next schema version starts as a copy of it.
 The names here are the objects defined in its submodules, not copies. The file format versions
@@ -51,11 +57,19 @@ from .schema.generated.dataset import (
     SamplingFrequencySource,
     Sensor,
 )
-from .storage import attachments
+from .storage import attachments, in_place
 from .storage.hdf5 import (
     FormatVersion,
     readable_versions,
     writable_versions,
+)
+from .storage.in_place import (
+    append_computation,
+    append_computation_chunks,
+    append_preprocessed,
+    append_step,
+    remove_computation,
+    remove_step,
 )
 from .storage.lazy import (
     ArrayDataset,
@@ -115,8 +129,15 @@ __all__ = [
     "SourceSpec",
     "SourceWriter",
     "StepHeader",
+    "append_computation",
+    "append_computation_chunks",
+    "append_preprocessed",
+    "append_step",
     "attachments",
     "hdf5_format_versions",
+    "in_place",
     "open_arrays",
     "read_header",
+    "remove_computation",
+    "remove_step",
 ]

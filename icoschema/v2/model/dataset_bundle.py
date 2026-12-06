@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from ..schema.generated import dataset as generated
@@ -517,39 +517,48 @@ def validate_preprocessed(source: Source, preprocessed: generated.PreprocessedRe
 
 
 def validate_steps(
-    steps: list[ComputationStep], computations: dict[str, DerivedDataset], recording: Recording | None = None
+    steps: list[ComputationStep], computations: Container[str], recording: Recording | None = None
 ) -> None:
     """Raises `ValueError` unless `steps` are numbered 0, 1, 2, ... in order,
-    every node name is unique and a single HDF5 path segment, and every
-    `output_keys` entry is in `computations`. Step names share one namespace
-    with the reserved "preprocessed" names and, given `recording`, its source
-    names; a `source_node` of the form "preprocessed:<source>" must name one
-    of its sources. (Whether a `source_node` names a recorded step is never
-    checked: that step may have failed and not been recorded.)"""
-    source_names = {str(name) for name in recording.sources} if recording is not None else set()
+    every node name is unique and every step passes `check_step` (with the
+    source names of `recording`, if given). `computations` are the keys of the
+    bundle's computations (a dict of them will do)."""
+    source_names = {str(name) for name in recording.sources} if recording is not None else None
     seen: set[str] = set()
     for position, step in enumerate(steps):
+        check_step(step, computations, source_names)
         node = str(step.node)
-        if not node or "/" in node or node.startswith("."):
-            raise ValueError(f"step name {node!r} must be non-empty, contain no '/' and not start with '.'")
         if node in seen:
             raise ValueError(f"duplicate step name {node!r}")
         seen.add(node)
         if step.step_index != position:
             raise ValueError(f"step {node!r} has step_index {step.step_index}, expected {position}")
-        missing = [key for key in step.output_keys if key not in computations]
-        if missing:
-            raise ValueError(f"step {node!r} lists output_keys missing from computations: {missing}")
-        if node == PREPROCESSED_NODE or node.startswith(PREPROCESSED_PREFIX) or node in source_names:
-            raise ValueError(f"step name {node!r} is reserved: it names a source or a preprocessed table")
-        origin = step.source_node
-        if (
-            recording is not None
-            and origin is not None
-            and origin.startswith(PREPROCESSED_PREFIX)
-            and origin[len(PREPROCESSED_PREFIX) :] not in source_names
-        ):
-            raise ValueError(f"step {node!r} reads {origin!r}, but there is no such source")
+
+
+def check_step(step: ComputationStep, computations: Container[str], source_names: set[str] | None) -> None:
+    """Raises `ValueError` unless the name of `step` is a single HDF5 path
+    segment and every `output_keys` entry is in `computations`. Step names
+    share one namespace with the reserved "preprocessed" names and, given
+    `source_names`, the source names; a `source_node` of the form
+    "preprocessed:<source>" must name one of them. (Whether a `source_node`
+    names a recorded step is never checked: that step may have failed and not
+    been recorded.)"""
+    node = str(step.node)
+    if not node or "/" in node or node.startswith("."):
+        raise ValueError(f"step name {node!r} must be non-empty, contain no '/' and not start with '.'")
+    missing = [key for key in step.output_keys if key not in computations]
+    if missing:
+        raise ValueError(f"step {node!r} lists output_keys missing from computations: {missing}")
+    if node == PREPROCESSED_NODE or node.startswith(PREPROCESSED_PREFIX) or node in (source_names or set()):
+        raise ValueError(f"step name {node!r} is reserved: it names a source or a preprocessed table")
+    origin = step.source_node
+    if (
+        source_names is not None
+        and origin is not None
+        and origin.startswith(PREPROCESSED_PREFIX)
+        and origin[len(PREPROCESSED_PREFIX) :] not in source_names
+    ):
+        raise ValueError(f"step {node!r} reads {origin!r}, but there is no such source")
 
 
 def _as_model_recording(recording: generated.Recording) -> Recording:

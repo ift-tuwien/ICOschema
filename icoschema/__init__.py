@@ -29,6 +29,12 @@ Without loading the samples (for long recordings, see doc/lazy-access.md):
         values = arrays.only_source().channel(1, 0, 100_000)
     icoschema.list_tree("any_file.hdf5", "/")               # the nodes of the file, one level at a time
 
+Adding results to a file of the latest schema version in place, from numpy arrays (see doc/in-place-writing.md):
+
+    icoschema.append_computation("file.hdf5", "rms/channel1", rms_values, unit="g", produced_by="rms")
+    icoschema.append_step("file.hdf5", ComputationStep(node="rms", step_index=0, producer="rms",
+                                                       output_keys=["rms/channel1"]))
+
 The latest schema version is named in exactly two places: the second import below, and `LATEST` in
 `icoschema/_schemas.py`. See doc/adding-a-schema-version.md.
 """
@@ -56,7 +62,13 @@ from icoschema.v2 import (
     PreprocessedRecording,
     Recording,
     SourceHeader,
+    append_computation,
+    append_computation_chunks,
+    append_preprocessed,
+    append_step,
     hdf5_format_versions,
+    remove_computation,
+    remove_step,
 )
 
 __all__ = [
@@ -75,11 +87,17 @@ __all__ = [
     "SourceHeader",
     "TreeListing",
     "TreeNode",
+    "append_computation",
+    "append_computation_chunks",
+    "append_preprocessed",
+    "append_step",
     "hdf5_format_versions",
     "list_tree",
     "open_arrays",
     "read",
     "read_header",
+    "remove_computation",
+    "remove_step",
     "schema_version_of_file",
     "v1",
     "v2",

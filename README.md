@@ -191,6 +191,28 @@ version (an older file's conversions migrated as above, its values unchanged); `
 `icoschema.v1.open_arrays`, ... keep a file's own version. `list_tree` lists what the file has, nodes this
 package doesn't model included.
 
+### Writing results into a file in place
+
+`to_hdf5` rewrites the whole file. To add a result to a measurement on disk, write it from numpy arrays into the
+file in place (schema version 2; a file of version 1 is refused: convert it with `icoschema.migrate.convert_file`).
+See [doc/in-place-writing.md](doc/in-place-writing.md) for the checks, crash safety and the one-writer rule:
+
+```python
+icoschema.append_computation(path, "fft/channel1", spectrum, unit="g", produced_by="fft")    # a numpy array
+icoschema.append_computation_chunks(path, "stft/channel1", (f[np.newaxis] for f in frames))  # piece by piece
+icoschema.append_step(path, icoschema.ComputationStep(node="fft", step_index=0, producer="fft",
+                                                      output_keys=["fft/channel1", "stft/channel1"]))
+icoschema.append_preprocessed(path, timestamp=ts, channels={"channel1": ch1}, channel_sampling_frequency=fs,
+                              sampling_frequency_source="hardware", fill_method="feed-hold", producer="analyze")
+icoschema.remove_step(path, "fft")             # and the computations only it lists, to run it again
+icoschema.remove_computation(path, "fft/channel1")   # one no step lists
+```
+
+The computations go first and the step last (`append_step` refuses outputs that aren't in the file); each node is
+built in a staging group and moved to its place when complete, so an exception or a killed process never leaves
+half a result. One writer at a time, and no reader open while writing (HDF5's file locking makes either raise
+`OSError`).
+
 ### TDMS files (read-only)
 
 `DatasetBundle.from_tdms(path)` / `Recording.from_tdms(path)` read an NI TDMS file, and
