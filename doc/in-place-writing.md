@@ -1,7 +1,7 @@
 # Writing results into a file in place
 
 `DatasetBundle.to_hdf5` writes a whole file from a bundle, and a bundle holds every sample as a Python object (see
-`lazy-access.md`). To add the result of a computation to a measurement on disk, six functions write one node of the
+`lazy-access.md`). To add the result of a computation to a measurement on disk, these functions write one node of the
 file, from numpy arrays, and leave the rest of it as it is:
 
 | Function | Writes |
@@ -10,8 +10,14 @@ file, from numpy arrays, and leave the rest of it as it is:
 | `append_computation_chunks(path, key, chunks, *, shape=None, dtype=None, ..., overwrite=False)` | the same from pieces along the first axis; returns the shape |
 | `append_step(path, step, *, step_index=None, overwrite=False)` | `/steps/<node>`; returns the step as written |
 | `append_preprocessed(path, *, timestamp, channels, channel_sampling_frequency, sampling_frequency_source, fill_method, producer, source=None, overwrite=False)` | the preprocessed table of a source |
+| `append_preprocessed_chunks(path, chunks, *, channel_sampling_frequency, sampling_frequency_source, fill_method, producer, source=None, overwrite=False)` | the same from pieces of rows; returns the rows written |
+| `remove_preprocessed(path, source=None)` | removes the preprocessed table of a source |
 | `remove_computation(path, key)` | removes a computation no step lists |
 | `remove_step(path, node, *, remove_outputs=True)` | removes a step and the computations only it lists |
+
+`check_computation_key(key)` checks a key by the rule below without a file (it returns the key or raises
+`ValueError`); the functions that take a key apply it, and also refuse a key that clashes with the file's
+computations.
 
 They are in `icoschema.v2` (the module is `icoschema/v2/storage/in_place.py`) and, as names of the latest schema
 version, at the top level (`icoschema.append_computation`, ...). They write the layout of format 2.0 (see
@@ -85,6 +91,16 @@ table is written in blocks of rows; the root attribute `preprocessed_table` is s
 (a file that declares a table it doesn't have can't be read). Replacing a table (`overwrite=True`) doesn't touch
 the steps that were computed from the old one.
 
+`append_preprocessed_chunks` takes the table in pieces: an iterable of mappings with the columns of some rows each
+(`{"timestamp": ..., "channel1": ..., ...}`, the source's channels and no others, of one length), in order. The
+table is created with the grid length (found first, from the counter) and filled piece by piece in the staging
+group; pieces with more or fewer rows than the grid, with other columns or of unequal lengths raise `ValueError`,
+and like any exception (the iterator's own included) leave the file as it was.
+
+`remove_preprocessed` removes the table of a source (by default the only one). When it was the last one, the root
+attribute `preprocessed_table` is removed first, so a kill in between leaves an unknown node, not a file that
+declares a table it doesn't have. The steps computed from the table are not touched.
+
 ## Crash safety
 
 Each function builds its node under `/.icoschema_staging/` and moves it to its place only when it is complete,
@@ -128,4 +144,6 @@ retry or fail).
 `append_computation` holds the caller's array and h5py's compression buffers (one chunk at a time, in C): the test
 writes 5 million `float32` values (20 MB) with less than 20 MB of Python allocations at the peak (a list of them
 alone would be over 150 MB). `append_computation_chunks` holds one piece. `append_preprocessed` holds the caller's
-columns and one block of 1 Mi rows of the table, and reads the source's counter in blocks to find the grid length.
+columns and one block of 1 Mi rows of the table, and reads the source's counter in blocks to find the grid length;
+`append_preprocessed_chunks` holds one piece (the test writes a table of 2 million rows in pieces of 100 000 with
+less than 10 MB of Python allocations at the peak).

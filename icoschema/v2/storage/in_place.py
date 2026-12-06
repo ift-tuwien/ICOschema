@@ -31,7 +31,7 @@ import dataclasses
 import math
 import os
 import uuid
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 
 import h5py
@@ -59,7 +59,7 @@ from .hdf5 import (
     _write_derived_attrs,
     _write_step_attrs,
 )
-from .lazy import _hdf5_scan, hdf5_sources
+from .lazy import ArraySource, _hdf5_scan, hdf5_sources
 
 _NUMERIC_KINDS = "biuf"
 """The dtypes a computation can have: a `DerivedDataset` holds its values as floats, so the reader can read
@@ -452,6 +452,54 @@ def remove_step(path: str | os.PathLike[str], node: str, *, remove_outputs: bool
 # ── preprocessed tables ──────────────────────────────────────────────────────
 
 
+def _preprocessed_attrs(
+    channel_sampling_frequency: float, sampling_frequency_source: str, fill_method: str, producer: str
+) -> dict[str, object]:
+    if not (math.isfinite(channel_sampling_frequency) and channel_sampling_frequency > 0):
+        raise ValueError(
+            f"preprocessed channel_sampling_frequency must be positive and finite, got {channel_sampling_frequency}"
+        )
+    return {
+        "channel_sampling_frequency": float(channel_sampling_frequency),
+        "sampling_frequency_source": str(SamplingFrequencySource(sampling_frequency_source)).encode().decode(),
+        "fill_method": _required_text("fill_method", fill_method),
+        "producer": _required_text("producer", producer),
+    }
+
+
+@contextmanager
+def _preprocessed_place(
+    path: str | os.PathLike[str], source: str | None, overwrite: bool
+) -> Iterator[tuple[h5py.File, ArraySource, str, str]]:
+    """The file open for writing, the source the table is for (by default the only one), the path of its table
+    and the name of the tables; raises if the source has one already, unless `overwrite`."""
+    with _writable(path, "preprocessed") as (f, spec):
+        sources = hdf5_sources(_hdf5_scan(f, os.fspath(path)))
+        if source is None:
+            if len(sources) != 1:
+                raise ValueError(f"the file has {len(sources)} sources ({list(sources)}); say which one the table is for")
+            source = next(iter(sources))
+        if source not in sources:
+            raise ValueError(f"no such source: {source!r}")
+        table_name = _decode(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else _PREPROCESSED_TABLE
+        parent = f"{_SOURCES_GROUP}/{source}" if _has_sources_layout(f, spec) else ""
+        target = f"{parent}/{table_name}" if parent else table_name
+        if target in f and not overwrite:
+            raise ValueError(f"source {source!r} has a preprocessed table already (pass overwrite=True to replace it)")
+        yield f, sources[source], target, table_name
+
+
+def _place_table(f: h5py.File, target: str, table_name: str, attrs: dict[str, object], write: Callable[[str], None]) -> None:
+    """Build the table with `write(staged_path)` in the staging group, give it `attrs`, move it to `target`, and
+    only then declare it (a file that declares a table it doesn't have can't be read)."""
+    with _staged(f) as staged:
+        write(staged)
+        for name, value in attrs.items():
+            f[staged].attrs[name] = value
+        _place(f, staged, f"/{target}")
+        f.attrs["preprocessed_table"] = table_name
+
+
 def append_preprocessed(
     path: str | os.PathLike[str],
     *,
@@ -473,47 +521,110 @@ def append_preprocessed(
     row per grid position, the source's channels and no others, a positive finite `channel_sampling_frequency`),
     for a `sampling_frequency_source` that isn't one of `SamplingFrequencySource`, for an unknown source or a
     file with several and none named, or if the source has a table already (unless `overwrite`: the steps that
-    were computed from the old table are not touched)."""
+    were computed from the old table are not touched). See `append_preprocessed_chunks` to write it in pieces."""
     columns = {"timestamp": np.asarray(timestamp)}
     for slot, values in channels.items():
         if slot not in _CHANNEL_SLOTS:
             raise ValueError(f"unknown channel {slot!r}; channels are {list(_CHANNEL_SLOTS)}")
         columns[slot] = np.asarray(values)
-    if not (math.isfinite(channel_sampling_frequency) and channel_sampling_frequency > 0):
-        raise ValueError(
-            f"preprocessed channel_sampling_frequency must be positive and finite, got {channel_sampling_frequency}"
-        )
-    sampling_frequency_source = str(SamplingFrequencySource(sampling_frequency_source)).encode().decode()
-    attrs = {
-        "channel_sampling_frequency": float(channel_sampling_frequency),
-        "sampling_frequency_source": sampling_frequency_source,
-        "fill_method": _required_text("fill_method", fill_method),
-        "producer": _required_text("producer", producer),
-    }
-    with _writable(path, "preprocessed") as (f, spec):
-        scan = _hdf5_scan(f, os.fspath(path))
-        sources = hdf5_sources(scan)
-        if source is None:
-            if len(sources) != 1:
-                raise ValueError(f"the file has {len(sources)} sources ({list(sources)}); say which one the table is for")
-            source = next(iter(sources))
-        if source not in sources:
-            raise ValueError(f"no such source: {source!r}")
-        array_source = sources[source]
+    attrs = _preprocessed_attrs(channel_sampling_frequency, sampling_frequency_source, fill_method, producer)
+    with _preprocessed_place(path, source, overwrite) as (f, array_source, target, table_name):
         _check_table(columns, list(array_source.channels), array_source.grid_length())
+        _place_table(f, target, table_name, attrs, lambda staged: _write_table(f, staged, columns))
 
-        table_name = _decode(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else _PREPROCESSED_TABLE
-        parent = f"{_SOURCES_GROUP}/{source}" if _has_sources_layout(f, spec) else ""
-        target = f"{parent}/{table_name}" if parent else table_name
-        if target in f and not overwrite:
-            raise ValueError(f"source {source!r} has a preprocessed table already (pass overwrite=True to replace it)")
-        with _staged(f) as staged:
-            _write_table(f, staged, columns)
-            for name, value in attrs.items():
-                f[staged].attrs[name] = value
-            _place(f, staged, f"/{target}")
-            # declared only now: a file that declares a table it doesn't have can't be read
-            f.attrs["preprocessed_table"] = table_name
+
+def append_preprocessed_chunks(
+    path: str | os.PathLike[str],
+    chunks: Iterable[Mapping[str, np.ndarray]],
+    *,
+    channel_sampling_frequency: float,
+    sampling_frequency_source: str,
+    fill_method: str,
+    producer: str,
+    source: str | None = None,
+    overwrite: bool = False,
+) -> int:
+    """`append_preprocessed` from pieces of rows: each item of `chunks` is a mapping with the columns of some
+    rows, `{"timestamp": ..., "channel1": ..., ...}` (the source's channels, no others, all of one length), in
+    order. Only one piece is in memory at a time (and the counter of the source is read in blocks to find its grid
+    length first). Returns the number of rows written, the grid length.
+
+    Raises `ValueError` as `append_preprocessed` does, for a piece with other columns or of unequal lengths, and
+    when the pieces have more or fewer rows than the grid; then nothing is written (the table is built in the
+    staging group and moved to its place only when complete). An exception the iterator raises leaves the file
+    as it was too."""
+    attrs = _preprocessed_attrs(channel_sampling_frequency, sampling_frequency_source, fill_method, producer)
+    with _preprocessed_place(path, source, overwrite) as (f, array_source, target, table_name):
+        raw = list(array_source.channels)
+        grid_length = array_source.grid_length()
+        if grid_length == 0:
+            raise ValueError("the source has no rows to preprocess")
+        _place_table(f, target, table_name, attrs, lambda staged: _write_chunks(f, staged, chunks, raw, grid_length))
+    return grid_length
+
+
+def _write_chunks(
+    f: h5py.File, name: str, chunks: Iterable[Mapping[str, np.ndarray]], raw_channels: list[str], grid_length: int
+) -> None:
+    dtype = np.dtype([("timestamp", "<u8")] + [(slot, "<f4") for slot in raw_channels])
+    ds = f.create_dataset(name, shape=(grid_length,), dtype=dtype, **(_COMPRESSION if grid_length > 1 else {}))
+    written = 0
+    expected = ["timestamp", *raw_channels]
+    for chunk in chunks:
+        columns = {str(column): np.asarray(values) for column, values in chunk.items()}
+        unknown = sorted(set(columns) - {"timestamp", *_CHANNEL_SLOTS})
+        if unknown:
+            raise ValueError(f"unknown column(s) {unknown}; columns are {['timestamp', *_CHANNEL_SLOTS]}")
+        if sorted(columns) != sorted(expected):
+            raise ValueError(f"preprocessed table has columns {sorted(columns)}, but the recording needs {expected}")
+        rows = len(columns["timestamp"])
+        if not rows and not any(np.size(values) for values in columns.values()):
+            continue  # an empty piece
+        if written + rows > grid_length:
+            raise ValueError(
+                f"preprocessed pieces have more than {grid_length} rows, the length of the recording's gap-free grid"
+            )
+        _check_table(columns, raw_channels, rows)
+        block = np.empty(rows, dtype=dtype)
+        for column in expected:
+            block[column] = columns[column]
+        ds[written : written + rows] = block
+        written += rows
+    if written != grid_length:
+        raise ValueError(
+            f"preprocessed pieces have {written} rows, but the recording's gap-free grid has {grid_length}"
+        )
+
+
+def remove_preprocessed(path: str | os.PathLike[str], source: str | None = None) -> None:
+    """Remove the preprocessed table of `source` (default: the only source) from the file at `path`. Steps that
+    were computed from it are not touched (as when it is replaced). Raises `KeyError` if the source has no table,
+    `ValueError` for an unknown source or a file with several and none named."""
+    with _writable(path, "") as (f, spec):
+        names = _source_names(f, spec)
+        if source is None:
+            if len(names) != 1:
+                raise ValueError(f"the file has {len(names)} sources ({names}); say which one")
+            source = names[0]
+        if source not in names:
+            raise ValueError(f"no such source: {source!r}")
+        if "preprocessed_table" not in f.attrs:
+            raise KeyError(source)
+        table_name = _decode(f.attrs["preprocessed_table"])
+        multiple = _has_sources_layout(f, spec)
+        target = f"{_SOURCES_GROUP}/{source}/{table_name}" if multiple else table_name
+        if not isinstance(f.get(target), h5py.Dataset):
+            raise KeyError(source)
+        others = [
+            name for name in names if name != source and multiple and isinstance(f.get(f"{_SOURCES_GROUP}/{name}/{table_name}"), h5py.Dataset)
+        ]
+        if not others:
+            # undeclared first: a kill in between leaves an unknown node (kept by the readers), not a file that
+            # declares a table it doesn't have (which can't be read)
+            del f.attrs["preprocessed_table"]
+            f.flush()
+        del f[target]
+        f.flush()
 
 
 def _check_table(columns: dict[str, np.ndarray], raw_channels: list[str], grid_length: int) -> None:

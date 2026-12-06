@@ -10,8 +10,9 @@ arrays at the root with "picture" in their name, embedded files under `/embedded
 preserved as it is (see `preserved.py`), never dropped.
 
 The functions that take a `path` change a file in place without loading the rest of it (a measurement can be
-large) and need a file of schema version 2. They only look at `/pictures/` and `/files/`, except `read_picture` and `read_file`, which also find
-a picture set or a file where the data acquisition put them (as `read_header` lists them).
+large) and need a file of schema version 2. They only look at `/pictures/` and `/files/`, except `read_picture`
+and `read_file`, which also find a picture set or a file where the data acquisition put them (as `read_header`
+lists them).
 
 This module is an internal implementation detail; use `DatasetBundle.with_picture`/`with_file`, or the
 functions below, via `icoschema.v2.attachments`.

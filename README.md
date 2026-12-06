@@ -221,6 +221,8 @@ icoschema.append_step(path, icoschema.ComputationStep(node="fft", step_index=0, 
                                                       output_keys=["fft/channel1", "stft/channel1"]))
 icoschema.append_preprocessed(path, timestamp=ts, channels={"channel1": ch1}, channel_sampling_frequency=fs,
                               sampling_frequency_source="hardware", fill_method="feed-hold", producer="analyze")
+icoschema.append_preprocessed_chunks(path, pieces, channel_sampling_frequency=fs, ...)  # pieces of rows
+icoschema.remove_preprocessed(path, "stu1")
 icoschema.remove_step(path, "fft")             # and the computations only it lists, to run it again
 icoschema.remove_computation(path, "fft/channel1")   # one no step lists
 ```

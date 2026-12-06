@@ -67,8 +67,11 @@ from .storage.in_place import (
     append_computation,
     append_computation_chunks,
     append_preprocessed,
+    append_preprocessed_chunks,
     append_step,
+    check_computation_key,
     remove_computation,
+    remove_preprocessed,
     remove_step,
 )
 from .storage.lazy import (
@@ -132,12 +135,15 @@ __all__ = [
     "append_computation",
     "append_computation_chunks",
     "append_preprocessed",
+    "append_preprocessed_chunks",
     "append_step",
     "attachments",
+    "check_computation_key",
     "hdf5_format_versions",
     "in_place",
     "open_arrays",
     "read_header",
     "remove_computation",
+    "remove_preprocessed",
     "remove_step",
 ]

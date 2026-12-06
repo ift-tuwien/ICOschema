@@ -1,5 +1,6 @@
 """Computations, steps and preprocessed tables written into a file on disk, in place (`in_place.py`)."""
 
+import itertools
 import os
 import shutil
 import signal
@@ -13,6 +14,7 @@ import h5py
 import numpy as np
 import pytest
 
+import icoschema
 from icoschema import v2
 from icoschema.v2 import ComputationStep, DatasetBundle
 from icoschema.v2.storage import in_place
@@ -458,6 +460,129 @@ def test_a_failed_preprocessed_write_declares_no_table(tmp_path: Path, monkeypat
     same_bundle(path, WAVEFORM)
     with h5py.File(path, "r") as f:
         assert "preprocessed_table" not in f.attrs
+
+
+# ── append_preprocessed_chunks, remove_preprocessed ──────────────────────────
+
+
+PREPROCESSED_ATTRS = {
+    "channel_sampling_frequency": 1000.0,
+    "sampling_frequency_source": "hardware",
+    "fill_method": "feed-hold",
+    "producer": "test",
+}
+
+
+def pieces_of(n: int, channels: tuple[str, ...], size: int):
+    for start in range(0, n, size):
+        stop = min(n, start + size)
+        yield {
+            "timestamp": np.arange(start, stop, dtype=np.uint64) * 1000,
+            **{slot: np.arange(start, stop, dtype=np.float64) + index for index, slot in enumerate(channels)},
+        }
+
+
+def test_a_preprocessed_table_is_written_in_pieces_as_a_whole_one_is(tmp_path: Path) -> None:
+    whole, pieces = copy(tmp_path, PACKETS, "whole.hdf5"), copy(tmp_path, PACKETS, "pieces.hdf5")
+    with v2.open_arrays(PACKETS) as arrays:
+        n, channels = arrays.only_source().grid_length(), arrays.only_source().channels
+    columns = {key: np.concatenate([piece[key] for piece in pieces_of(n, channels, n)]) for key in ("timestamp", *channels)}
+    v2.append_preprocessed(
+        whole, timestamp=columns["timestamp"], channels={slot: columns[slot] for slot in channels}, overwrite=True,
+        **PREPROCESSED_ATTRS,
+    )
+    written = v2.append_preprocessed_chunks(pieces, pieces_of(n, channels, 333), overwrite=True, **PREPROCESSED_ATTRS)
+    assert written == n
+    assert DatasetBundle.from_hdf5(pieces).preprocessed == DatasetBundle.from_hdf5(whole).preprocessed
+    assert STAGING_GROUP not in names(pieces)
+
+
+def test_pieces_that_do_not_fit_write_nothing(tmp_path: Path) -> None:
+    path = copy(tmp_path, WAVEFORM)
+    with v2.open_arrays(path) as arrays:
+        n, channels = arrays.only_source().grid_length(), arrays.only_source().channels
+
+    def cancelled():
+        yield from itertools.islice(pieces_of(n, channels, 100), 2)
+        raise RuntimeError("cancelled")
+
+    bad = [
+        (lambda: pieces_of(n - 1, channels, 100), "fewer|grid has"),
+        (lambda: pieces_of(n + 1, channels, 100), "more than"),
+        (lambda: [{"timestamp": np.arange(n)}], "columns"),
+        (lambda: [{"timestamp": np.arange(n), "channel1": np.zeros(n), "extra": np.zeros(n)}], "unknown column"),
+        (lambda: [{"timestamp": np.arange(n), "channel1": np.zeros(n - 1)}], "rows"),
+        (lambda: [{"timestamp": -np.ones(n), "channel1": np.zeros(n)}], "negative"),
+    ]
+    for pieces, message in bad:
+        with pytest.raises(ValueError, match=message):
+            v2.append_preprocessed_chunks(path, pieces(), **PREPROCESSED_ATTRS)
+    with pytest.raises(RuntimeError, match="cancelled"):
+        v2.append_preprocessed_chunks(path, cancelled(), **PREPROCESSED_ATTRS)
+    same_bundle(path, WAVEFORM)
+    with h5py.File(path, "r") as f:
+        assert "preprocessed_table" not in f.attrs
+    empty_first = itertools.chain([{"timestamp": np.empty(0), "channel1": np.empty(0)}], pieces_of(n, channels, 100))
+    assert v2.append_preprocessed_chunks(path, empty_first, **PREPROCESSED_ATTRS) == n
+
+
+def test_pieces_need_memory_for_one_piece_of_a_table(tmp_path: Path) -> None:
+    path = str(tmp_path / "long.hdf5")
+    rows = 2_000_000
+    spec = v2.SourceSpec(
+        name="wave", channels=[v2.ChannelMetadata(sensor=v2.Sensor(sensor_id="s"), conversion=v2.NoConversion())],
+        has_counter=False, sampling_frequency=1000.0,
+    )
+    with v2.BundleWriter(path, [spec]) as writer:
+        writer["wave"].append(np.arange(rows) * 1000, np.zeros(rows))
+    tracemalloc.start()
+    try:
+        v2.append_preprocessed_chunks(path, pieces_of(rows, ("channel1",), 100_000), **PREPROCESSED_ATTRS)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 10_000_000, peak  # the whole table is 24 MB as numpy (and pieces_of makes float64 channels)
+    with v2.open_arrays(path) as arrays:
+        assert arrays.only_source().preprocessed.row_count == rows
+
+
+def test_a_preprocessed_table_is_removed(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    v2.remove_preprocessed(path)
+    bundle = DatasetBundle.from_hdf5(path)
+    assert bundle.preprocessed is None and not bundle.preserved
+    assert [str(step.node) for step in bundle.steps] == [str(step.node) for step in DatasetBundle.from_hdf5(str(PACKETS)).steps]
+    with h5py.File(path, "r") as f:
+        assert "preprocessed_table" not in f.attrs
+    with pytest.raises(KeyError):
+        v2.remove_preprocessed(path)
+    with pytest.raises(ValueError, match="no such source"):
+        v2.remove_preprocessed(path, "nope")
+
+
+def test_the_preprocessed_table_of_one_of_several_sources_is_removed(tmp_path: Path) -> None:
+    path = copy(tmp_path, MULTI)
+    with v2.open_arrays(path) as arrays:
+        n, channels = arrays["stu2"].grid_length(), arrays["stu2"].channels
+    v2.append_preprocessed_chunks(path, pieces_of(n, channels, 50), source="stu2", **PREPROCESSED_ATTRS)
+    with pytest.raises(ValueError, match="say which one"):
+        v2.remove_preprocessed(path)
+    v2.remove_preprocessed(path, "stu1")
+    bundle = DatasetBundle.from_hdf5(path)
+    assert bundle.preprocessed_for("stu1") is None and bundle.preprocessed_for("stu2") is not None
+    with pytest.raises(KeyError):
+        v2.remove_preprocessed(path, "stu1")
+    v2.remove_preprocessed(path, "stu2")
+    assert DatasetBundle.from_hdf5(path).preprocessed_tables == []
+    with h5py.File(path, "r") as f:
+        assert "preprocessed_table" not in f.attrs
+
+
+def test_the_key_check_is_public() -> None:
+    assert icoschema.check_computation_key("fft/channel1") == "fft/channel1"
+    for bad in ("", "a//b", ".hidden", "a/../b", "a/"):
+        with pytest.raises(ValueError, match="computation key"):
+            icoschema.check_computation_key(bad)
 
 
 # ── what files are written to ────────────────────────────────────────────────
