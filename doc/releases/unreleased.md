@@ -18,7 +18,17 @@ Everything here is new since 0.4.2; `doc/lazy-access.md` gives the reasons.
   makes two packets look like one). Lost packets are still counted from the counter only; the timestamps are
   used just as a heuristic for the warning.
 
+- `icoschema.v2.attachments`: `add_file_from(path, name, source)` adds an embedded file from a path or a binary
+  stream in pieces (built under the staging group, so a failure leaves the file as it was) and `iter_file(path,
+  name)` reads one in pieces, so a large file is never held in memory.
+
 ## Changed
+
+- Embedded files and picture sets are one namespace wherever the data acquisition stored them. `list_files` also
+  lists `/embedded_files/` (`EmbeddedFileInfo.legacy` is `True` for those), `read_pictures` also the picture arrays
+  at the root, `remove_file` removes from either group, and adding a file or picture over an old one needs
+  `overwrite=True` and moves it to `/files/` or `/pictures/` (the empty old group is removed). Before, they only
+  looked at `/files/` and `/pictures/`.
 
 - The full readers (`icoschema.read`, `DatasetBundle.from_hdf5`/`from_file`, `Recording.from_hdf5`,
   `migrate.convert_file`) refuse a file that reaches outside itself, as the lazy readers do (`UnsafeFileError`). A

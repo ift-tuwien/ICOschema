@@ -135,8 +135,11 @@ bundle.to_hdf5("some_file.hdf5")
 ```
 
 To add one to a file that is already on disk without loading it (a measurement can be large), use
-`icoschema.v2.attachments` (`add_picture`, `add_file`, `list_files`, `read_file`, `read_pictures`,
-`read_picture` (one image of a set, reading only that one), `remove_file`); it changes the file in place.
+`icoschema.v2.attachments` (`add_picture`, `add_file`, `add_file_from` (a path or a stream, in pieces), `list_files`,
+`read_file`, `iter_file` (in pieces), `read_pictures`, `read_picture` (one image of a set, reading only that one),
+`remove_file`); it changes the file in place. A name is one picture set or file, wherever the data acquisition stored
+it (`/pictures/` or an array at the root, `/files/` or `/embedded_files/`): they are listed together (`legacy=True` marks
+the old place), removed alike, and adding one over an old one needs `overwrite=True` and moves it to the new place.
 
 Files written by the data acquisition before these groups existed keep the picture sets as arrays at the root of
 the file (a name with "picture" in it) and the embedded files under `/embedded_files/`. Reading finds them there,
@@ -235,7 +238,7 @@ icoschema.append_computation_chunks(path, "stft/channel1", (f[np.newaxis] for f 
 icoschema.append_step(path, icoschema.ComputationStep(node="fft", step_index=0, producer="fft",
                                                       output_keys=["fft/channel1", "stft/channel1"]))
 icoschema.append_preprocessed(path, timestamp=ts, channels={"channel1": ch1}, channel_sampling_frequency=fs,
-                              sampling_frequency_source="hardware", fill_method="feed-hold", producer="analyze")
+                              sampling_frequency_source="hardware", fill_method="feed-hold", producer="my-app")
 icoschema.append_preprocessed_chunks(path, pieces, channel_sampling_frequency=fs, ...)  # pieces of rows
 icoschema.remove_preprocessed(path, "stu1")
 icoschema.remove_step(path, "fft")             # and the computations only it lists, to run it again

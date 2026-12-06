@@ -107,6 +107,9 @@ READERS: dict[str, Callable[[str, Path, str], object]] = {
     "read_picture": lambda path, _tmp, _node: v2.attachments.read_picture(path, "photos"),
     "read_pictures": lambda path, _tmp, _node: v2.attachments.read_pictures(path),
     "add_file": lambda path, _tmp, _node: v2.attachments.add_file(path, "new", b"x"),
+    "add_file_from": lambda path, _tmp, _node: v2.attachments.add_file_from(path, "new", __file__),
+    "iter_file": lambda path, _tmp, _node: list(v2.attachments.iter_file(path, "report")),
+    "remove_file": lambda path, _tmp, _node: v2.attachments.remove_file(path, "report"),
     "append_computation": lambda path, _tmp, _node: icoschema.append_computation(path, "new", np.ones(3)),
     "remove_computation": lambda path, _tmp, _node: icoschema.remove_computation(path, "rms/ch1"),
 }

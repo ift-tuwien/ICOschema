@@ -318,3 +318,122 @@ def test_an_image_that_is_not_text_is_refused(tmp_path: Path) -> None:
         f.create_dataset("pictures/broken", data=np.array([b"\xff\xfe"], dtype="S2"))
     with pytest.raises(ValueError, match="UTF-8"):
         attachments.read_picture(path, "broken")
+
+
+# ── one namespace for embedded files and picture sets, wherever they are stored ──
+
+
+def test_list_files_shows_both_groups_and_marks_the_old_one(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    legacy_layout(path)
+    attachments.add_file(path, "notes", b"abc", mime="text/plain", original_name="Notes.txt")
+    infos = attachments.list_files(path)
+    assert [(i.name, i.size, i.legacy) for i in infos] == [("notes", 3, False), ("report", 4, True)]
+    assert infos[1].mime == "application/pdf" and infos[1].original_name == "Report.pdf"
+
+
+def test_a_new_file_may_not_hide_an_old_one_without_overwrite(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    legacy_layout(path)
+    with pytest.raises(ValueError, match="already exists"):
+        attachments.add_file(path, "report", b"new")
+    with pytest.raises(ValueError, match="already exists"):
+        attachments.add_file_from(path, "report", __file__)
+    assert attachments.read_file(path, "report").content == b"%PDF"
+    attachments.add_file(path, "report", b"new", overwrite=True)
+    with h5py.File(path) as f:
+        assert "embedded_files" not in f  # its last file moved to /files/
+        assert f["files/report"][()].tobytes() == b"new"
+    assert [(i.name, i.legacy) for i in attachments.list_files(path)] == [("report", False)]
+
+
+def test_an_old_file_is_removed_like_any_other(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    legacy_layout(path)
+    with h5py.File(path, "r+") as f:
+        f["embedded_files"].create_dataset("second", data=np.frombuffer(b"xy", dtype=np.uint8))
+    attachments.remove_file(path, "report")
+    assert [i.name for i in attachments.list_files(path)] == ["second"]
+    with h5py.File(path) as f:
+        assert "embedded_files" in f  # still holds `second`
+    attachments.remove_file(path, "second")
+    with h5py.File(path) as f:
+        assert "embedded_files" not in f
+    with pytest.raises(KeyError, match="no such file"):
+        attachments.remove_file(path, "second")
+    DatasetBundle.from_hdf5(path)  # still a valid file
+
+
+def test_picture_sets_are_one_namespace_too(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    legacy_layout(path)
+    assert set(attachments.read_pictures(path)) == {"post__pictures", "pre__tool_pictures"}
+    with pytest.raises(ValueError, match="already exists"):
+        attachments.add_picture(path, "post__pictures", ["eA=="])
+    attachments.add_picture(path, "post__pictures", ["eA=="], overwrite=True)
+    with h5py.File(path) as f:
+        assert "post__pictures" not in f and list(f["pictures"]["post__pictures"][()]) == [b"eA=="]
+    assert attachments.read_pictures(path)["post__pictures"] == ["eA=="]
+
+
+def test_a_file_is_added_from_a_path_or_a_stream_in_pieces(tmp_path: Path) -> None:
+    import io
+
+    path = copy(tmp_path, PACKETS)
+    content = bytes(range(256)) * 1000 + b"tail"  # 256 004 bytes
+    source = tmp_path / "Big Report.bin"
+    source.write_bytes(content)
+    assert attachments.add_file_from(path, "big", source, mime="application/x-bin", chunk_size=4096) == len(content)
+    assert attachments.add_file_from(path, "streamed", io.BytesIO(content), chunk_size=5000) == len(content)
+    assert attachments.add_file_from(path, "empty", io.BytesIO(b"")) == 0
+    got = attachments.read_file(path, "big")
+    assert got.content == content and got.mime == "application/x-bin" and got.original_name == "Big Report.bin"
+    assert attachments.read_file(path, "streamed").original_name == "streamed"
+    assert attachments.read_file(path, "empty").content == b""
+    infos = {i.name: i for i in attachments.list_files(path)}
+    assert infos["big"].size == len(content) and infos["empty"].size == 0
+    assert DatasetBundle.from_hdf5(path).files["big"].content == content
+    with pytest.raises(ValueError, match="already exists"):
+        attachments.add_file_from(path, "big", source)
+    attachments.add_file_from(path, "big", io.BytesIO(b"short"), overwrite=True)
+    assert attachments.read_file(path, "big").content == b"short"
+
+
+def test_a_source_that_fails_half_way_leaves_the_file_as_it_was(tmp_path: Path) -> None:
+    class Failing:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def read(self, size: int) -> bytes:
+            self.calls += 1
+            if self.calls > 2:
+                raise OSError("disk went away")
+            return b"x" * size
+
+    path = copy(tmp_path, PACKETS)
+    attachments.add_file(path, "keep", b"abc")
+    with pytest.raises(OSError, match="disk went away"):
+        attachments.add_file_from(path, "keep", Failing(), overwrite=True, chunk_size=1000)  # type: ignore[arg-type]
+    with pytest.raises(OSError, match="disk went away"):
+        attachments.add_file_from(path, "new", Failing(), chunk_size=1000)  # type: ignore[arg-type]
+    with h5py.File(path) as f:
+        assert ".icoschema_staging" not in f and set(f["files"]) == {"keep"}
+    assert attachments.read_file(path, "keep").content == b"abc"
+    with pytest.raises(ValueError, match="positive"):
+        attachments.add_file_from(path, "x", __file__, chunk_size=0)
+    with pytest.raises(ValueError, match="must be non-empty"):
+        attachments.add_file_from(path, "a/b", __file__)
+
+
+def test_iter_file_gives_the_content_in_pieces_from_either_group(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    legacy_layout(path)
+    content = bytes(range(200)) * 7
+    attachments.add_file(path, "new", content)
+    assert [len(piece) for piece in attachments.iter_file(path, "new", 500)] == [500, 500, 400]
+    assert b"".join(attachments.iter_file(path, "new")) == content
+    assert b"".join(attachments.iter_file(path, "report", 2)) == b"%PDF"  # an old one
+    with pytest.raises(KeyError, match="no such file"):
+        list(attachments.iter_file(path, "nope"))
+    with pytest.raises(ValueError, match="positive"):
+        list(attachments.iter_file(path, "new", 0))

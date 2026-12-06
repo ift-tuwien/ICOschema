@@ -174,7 +174,7 @@ another HDF5 file (an *external link*) or to a path HDF5 resolves when the link 
 reader that opens such a file, an upload say, could hand on the bytes of any file of the machine. So every
 function of this page, `convert`/`compact` (`converting.md`), the attachment functions
 (`icoschema.v2.attachments.read_file`, `read_picture`, `list_files`, `read_pictures`, `add_file`, `add_picture`,
-`remove_file`) and the in-place writers (`in-place-writing.md`) open an HDF5 file through
+`remove_file`, `add_file_from`, `iter_file`) and the in-place writers (`in-place-writing.md`) open an HDF5 file through
 `icoschema._safety.open_hdf5`, which walks the file's links and datasets once (structure only, no values) and
 raises **`icoschema.UnsafeFileError`** (a `ValueError`) if
 
@@ -214,11 +214,11 @@ field means no bound):
 `convert` and `compact` use only `max_nodes` and `max_depth` of their `limits`: they read every attribute, so a
 converted file loses nothing. The in-place writers and the attachment functions use the defaults.
 
-**Limits defaults.** `max_nodes` is 100 on purpose (owner's decision): a recording has about 2 to 15 nodes, a long
+**Limits defaults.** `max_nodes` is 100 on purpose: a recording has about 2 to 15 nodes, a long
 computation chain some dozens, and every open walks all nodes (about 20 µs each), so a small bound keeps each open
 cheap and refuses a file built to be slow. A server that needs more sets it once with
-`icoschema.set_default_limits(Limits(max_nodes=...))` (ICOanalyze: `ICOANALYZE_MAX_NODES`). The other defaults are
-guesses for a viewer of measurement files (attributes of a few kB); they are in one place (`icoschema._safety.Limits`).
+`icoschema.set_default_limits(Limits(max_nodes=...))`. The other defaults are
+estimates for a viewer of measurement files (attributes of a few kB); they are in one place (`icoschema._safety.Limits`).
 
 ## What the tests cover
 
