@@ -52,6 +52,8 @@ VERSION_NEUTRAL = {
     "list_tree",
     "TreeNode",
     "TreeListing",
+    "NodeValues",
+    "read_node",
     "convert",
     "compact",
 }

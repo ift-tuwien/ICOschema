@@ -3,13 +3,14 @@
 `icoschema.read` (and `DatasetBundle.from_file`) builds a `DatasetBundle`, which holds every sample as a Python
 object: about 32 bytes per value instead of 8 in numpy, so a 10 minute recording at 9.5 kHz with 3 channels needs
 about 1 GB of lists. For an application that only shows what a file holds, or reads its data piece by piece,
-three functions read only what they are asked for:
+these functions read only what they are asked for:
 
 | Function | Gives | Reads |
 |---|---|---|
 | `read_header(path)` | `FileHeader` | attributes, `sensors` tables, shapes and dtypes, the TDMS index (and its `signalQuality` channels) |
 | `open_arrays(path)` | `ArrayFile` (context manager) | the header, then the slices you ask for |
-| `list_tree(path, node="/")` | `TreeListing` | names, kinds, shapes, dtypes and attributes of one node and its children |
+| `list_tree(path, node="/", *, offset=0, limit=None, preview=0)` | `TreeListing` | names, kinds, shapes, dtypes and attributes of one node and a page of its children; with `preview=n` the first `n` values of each dataset |
+| `read_node(path, node, start=0, stop=None, *, max_values=1000)` | `NodeValues` | a slice of the first axis of any dataset or TDMS channel |
 
 All three take HDF5 and TDMS files, told apart by their first bytes. The code is in
 `icoschema/vN/model/header.py`, `icoschema/vN/storage/lazy.py` (per schema version), `icoschema/_lazy.py` (the
@@ -105,11 +106,12 @@ that streams a source in chunks of `n` rows needs memory in proportion to `n`, n
 The `ArrayFile` keeps the HDF5 file open (read-only) until it is closed; use it as a context manager. A TDMS file is
 not kept open (`tdmspy` opens it for each read).
 
-## `list_tree(path, node="/")` → `TreeListing`
+## `list_tree(path, node="/", *, offset=0, limit=None, preview=0)` → `TreeListing`
 
 `TreeListing.node` is the node, `children` its children (one level): per node (`TreeNode`) its `name`, `path` (give
 it to `list_tree` to go one level deeper), `kind`, `has_children`, `child_count` (groups), `shape`, `dtype`,
-`columns` (the fields of a table), `storage_size` (bytes in the file, HDF5) and `attributes` (JSON-safe).
+`columns` (the fields of a table), `storage_size` (bytes in the file, HDF5), `attributes` (JSON-safe) and, when
+asked for, `preview`/`preview_truncated` (below).
 
 - HDF5: `kind` is `root`, `group`, `dataset`, `soft_link`, `external_link` (with `target`; links are not followed)
   or `datatype`. Children are in the file's order (by name).
@@ -119,8 +121,30 @@ it to `list_tree` to go one level deeper), `kind`, `has_children`, `child_count`
 
 `KeyError` for a node the file doesn't have, `ValueError` for a file that is neither HDF5 nor TDMS.
 
-**Memory:** only names, shapes, dtypes and attributes are read, never values; a listing costs in proportion to the
-number of children and their attributes. (TDMS: the file's index is read on each call.)
+**Pages.** `offset` and `limit` give the children `offset` to `offset + limit` (`limit=None`: all from `offset`);
+`TreeListing.total` is how many children the node has (0 for a dataset), and `offset`/`limit` are echoed. Only
+the children of the page are looked at (a group of 10 000 children costs its names, not 10 000 nodes).
+
+**Previews.** With `preview=n`, the node and each child of the page that is a dataset or TDMS channel get
+`preview`: their first values in row-major order, at most `n`, read as one slice and nothing else. The slice is
+whole rows of the inner axes (`(0, ..., 0, 0:m)` for the outermost axis whose inner rows fit in `n`), so a `(3, 4)`
+dataset with `preview=5` shows its first row of 4. A row of a table is a dict by column; texts longer than
+`PREVIEW_TEXT` (200) characters are cut. `preview_truncated` says whether there is more than is shown (more values,
+or a cut text). A dataset whose type numpy can't read has no preview (`None`), as has every group and link.
+
+## `read_node(path, node, start=0, stop=None, *, max_values=1000)` → `NodeValues`
+
+The values of any dataset (modelled or not) or TDMS channel, for a viewer: entries `start` to `stop` of the first
+axis, JSON-safe (`values`: one item per entry, a nested list for an entry with inner axes, a dict by column for a
+row of a table; texts are not cut), with the node's `path`, `shape`, `dtype` and `columns`. `stop` is clamped to
+the length and to as many entries as hold at most `max_values` values; `start`/`stop` of the result say what was
+read. A scalar dataset is one entry. `ValueError` for a group or link, for a dataset one entry of which has more
+than `max_values` values (read it with `open_arrays`), or for a negative `start`/`stop`; `KeyError` for a node the
+file doesn't have.
+
+**Memory:** `list_tree` reads names, shapes, dtypes and attributes, and with `preview=n` at most `n` values per
+dataset of the page; a listing costs in proportion to the children of the page and their attributes (TDMS: the
+file's index is read on each call). `read_node` reads the slice it returns: at most `max_values` values.
 
 ## What the tests cover
 

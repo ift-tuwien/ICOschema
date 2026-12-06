@@ -284,3 +284,39 @@ def test_pytables_bookkeeping_of_modelled_nodes_is_not_carried(tmp_path: Path) -
         f[f.attrs["primary_table"]].attrs["FIELD_0_NAME"] = "counter"
     bundle = DatasetBundle.from_hdf5(path)
     assert not bundle.preserved.attrs.get("{primary}", {})
+
+
+# ── one picture or file at a time ────────────────────────────────────────────
+
+
+def test_one_picture_is_read_without_the_others(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    attachments.add_picture(path, "photos", ["aGVsbG8=", "d29ybGQ="])
+    assert attachments.read_picture(path, "photos") == "aGVsbG8="
+    assert attachments.read_picture(path, "photos", 1) == "d29ybGQ="
+    with pytest.raises(IndexError):
+        attachments.read_picture(path, "photos", 2)
+    with pytest.raises(IndexError):
+        attachments.read_picture(path, "photos", -1)
+    with pytest.raises(KeyError):
+        attachments.read_picture(path, "nothing")
+
+
+def test_one_picture_or_file_is_found_where_the_data_acquisition_put_it(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    legacy_layout(path)
+    assert attachments.read_picture(path, "post__pictures", 1) == "d29ybGQ="
+    assert attachments.read_picture(path, "pre__tool_pictures") == "dG9vbA=="
+    assert attachments.read_file(path, "report") == EmbeddedFile(b"%PDF", "application/pdf", "Report.pdf")
+    with pytest.raises(KeyError):  # a root dataset that is not a picture set
+        attachments.read_picture(path, "embedded_files")
+    with pytest.raises(KeyError):  # not a name the header lists as a picture set
+        attachments.read_picture(path, "sensors")
+
+
+def test_an_image_that_is_not_text_is_refused(tmp_path: Path) -> None:
+    path = copy(tmp_path, PACKETS)
+    with h5py.File(path, "r+") as f:
+        f.create_dataset("pictures/broken", data=np.array([b"\xff\xfe"], dtype="S2"))
+    with pytest.raises(ValueError, match="UTF-8"):
+        attachments.read_picture(path, "broken")

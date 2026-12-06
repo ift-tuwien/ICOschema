@@ -136,7 +136,7 @@ bundle.to_hdf5("some_file.hdf5")
 
 To add one to a file that is already on disk without loading it (a measurement can be large), use
 `icoschema.v2.attachments` (`add_picture`, `add_file`, `list_files`, `read_file`, `read_pictures`,
-`remove_file`); it changes the file in place.
+`read_picture` (one image of a set, reading only that one), `remove_file`); it changes the file in place.
 
 Files written by the data acquisition before these groups existed keep the picture sets as arrays at the root of
 the file (a name with "picture" in it) and the embedded files under `/embedded_files/`. Reading finds them there,
@@ -161,7 +161,7 @@ file without reading it. (A TDMS file has no format version, so it always counts
 
 ### Reading a file without loading its samples
 
-`icoschema.read` holds every sample as a Python object, far too much memory for a long recording. Three functions
+`icoschema.read` holds every sample as a Python object, far too much memory for a long recording. These functions
 read only what is asked for (HDF5 of any schema version, and TDMS); see [doc/lazy-access.md](doc/lazy-access.md)
 for what each reads and its memory guarantees:
 
@@ -185,6 +185,8 @@ with icoschema.open_arrays("measurement.hdf5") as arrays:   # numpy slices, read
 
 icoschema.list_tree("measurement.hdf5", "/")          # the nodes of the file, one level at a time
 icoschema.list_tree("measurement.tdms", "/rawdata")   # (TDMS: groups and channels with their properties)
+icoschema.list_tree(path, "/steps", offset=0, limit=100, preview=10)  # a page of children (`total`), first values
+icoschema.read_node(path, "/sources/stu1/recording", 0, 1000)         # a slice of any dataset, JSON-safe
 ```
 
 Like `icoschema.read`, `read_header` and `open_arrays` give the latest schema version's classes for a file of any

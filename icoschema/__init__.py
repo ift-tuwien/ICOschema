@@ -50,7 +50,7 @@ from icoschema import v1, v2
 from icoschema._convert import compact, convert
 from icoschema._lazy import open_arrays, read_header
 from icoschema._read import read, schema_version_of_file
-from icoschema._tree import TreeListing, TreeNode, list_tree
+from icoschema._tree import NodeValues, TreeListing, TreeNode, list_tree, read_node
 
 # The latest schema version is the one whose names are imported here (and `LATEST` in _schemas.py).
 from icoschema.v2 import (
@@ -87,6 +87,7 @@ __all__ = [
     "DerivedDataset",
     "FileHeader",
     "FormatVersion",
+    "NodeValues",
     "PreprocessedRecording",
     "Recording",
     "SourceHeader",
@@ -103,6 +104,7 @@ __all__ = [
     "open_arrays",
     "read",
     "read_header",
+    "read_node",
     "remove_computation",
     "remove_step",
     "schema_version_of_file",

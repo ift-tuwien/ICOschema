@@ -10,7 +10,8 @@ arrays at the root with "picture" in their name, embedded files under `/embedded
 preserved as it is (see `preserved.py`), never dropped.
 
 The functions that take a `path` change a file in place without loading the rest of it (a measurement can be
-large) and need a file of schema version 2. They only look at `/pictures/` and `/files/`.
+large) and need a file of schema version 2. They only look at `/pictures/` and `/files/`, except `read_picture` and `read_file`, which also find
+a picture set or a file where the data acquisition put them (as `read_header` lists them).
 
 This module is an internal implementation detail; use `DatasetBundle.with_picture`/`with_file`, or the
 functions below, via `icoschema.v2.attachments`.
@@ -254,6 +255,36 @@ def read_pictures(path: str) -> dict[str, list[str]]:
         return {name: images for name in group if (images := picture_images(group[name])) is not None}
 
 
+def read_picture(path: str, name: str, index: int = 0) -> str:
+    """The image `index` (from 0) of the picture set `name` of the file `path`, as base64 text, reading that image
+    only (`read_pictures` reads every set). The set is looked for where `read_header` lists it: `/pictures/<name>`,
+    else an array `<name>` at the root with "picture" in its name (where the data acquisition put them). Raises
+    `KeyError` if there is no such set, `IndexError` for an index out of range and `ValueError` for an image
+    that is not UTF-8 text."""
+    with _open(path, "r") as f:
+        group = f.get(PICTURES_GROUP)
+        if isinstance(group, h5py.Group) and name in group:
+            found = group.get(name)
+        elif "/" not in name and "picture" in name.lower():
+            found = f.get(name)
+        else:
+            found = None
+        if not (
+            isinstance(found, h5py.Dataset)
+            and found.ndim == 1
+            and (found.dtype.kind == "S" or h5py.check_string_dtype(found.dtype) is not None)
+        ):
+            raise KeyError(name)
+        if not 0 <= index < found.shape[0]:
+            raise IndexError(f"picture set {name!r} has {found.shape[0]} images, no image {index}")
+        value = found[index]
+        raw = value if isinstance(value, bytes) else str(value).encode()
+        try:
+            return bytes(raw).decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError(f"image {index} of {name!r} is not UTF-8 (base64) text") from None
+
+
 def list_files(path: str) -> list[EmbeddedFileInfo]:
     """The embedded files in `/files/` of the file `path`, without their content."""
     with _open(path, "r") as f:
@@ -278,13 +309,15 @@ def list_files(path: str) -> list[EmbeddedFileInfo]:
 
 
 def read_file(path: str, name: str) -> EmbeddedFile:
-    """The embedded file `name` of the file `path`. Raises `KeyError` if there is none."""
+    """The embedded file `name` of the file `path`: in `/files/`, else in `/embedded_files/` (where the data
+    acquisition put them; `read_header` lists both). Raises `KeyError` if there is none."""
     with _open(path, "r") as f:
-        group = f.get(FILES_GROUP)
-        found = embedded_file(group[name]) if isinstance(group, h5py.Group) and name in group else None
-        if found is None:
-            raise KeyError(name)
-        return found
+        for group_name in (FILES_GROUP, LEGACY_FILES_GROUP):
+            group = f.get(group_name)
+            found = embedded_file(group.get(name)) if isinstance(group, h5py.Group) and name in group else None
+            if found is not None:
+                return found
+        raise KeyError(name)
 
 
 def remove_file(path: str, name: str) -> None:
