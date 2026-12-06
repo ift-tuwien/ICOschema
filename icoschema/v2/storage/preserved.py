@@ -9,18 +9,22 @@ Two things are deliberately not preserved: PyTables bookkeeping attributes (`CLA
 PyTables container of a table and not its content, and attributes a migration consumed (see `icoschema.migrate`).
 Nodes that are preserved keep all of their attributes as they are.
 
-Limitations: a preserved dataset is held in memory while the bundle lives, HDF5 references and committed
-datatypes can not be copied between files (they are logged, not silently skipped), and a dataset is written back
-compressed with the package's usual settings, not with the chunking it had.
+Limitations: a preserved dataset is held in memory while the bundle lives (except while `deferred_datasets` is in
+effect, see there), HDF5 references and committed datatypes can not be copied between files (they are logged, not
+silently skipped), and a dataset is written back compressed with the package's usual settings, not with the
+chunking it had.
 
 This module is an internal implementation detail.
 """
 
 from __future__ import annotations
 
+import contextvars
 import logging
+import math
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -34,6 +38,23 @@ PYTABLES_ATTR = re.compile(r"^(CLASS|TITLE|VERSION|FLAVOR|NROWS|PYTABLES_FORMAT_
 
 COMPRESSION = {"compression": "gzip", "compression_opts": 4, "shuffle": True}
 """Applied to every dataset with more than one element."""
+
+COPY_BYTES = 8 << 20
+"""About how much of a deferred dataset (see `deferred_datasets`) is in memory at a time while it is written."""
+
+_DEFERRED: contextvars.ContextVar[bool] = contextvars.ContextVar("icoschema_deferred_datasets", default=False)
+
+
+@contextmanager
+def deferred_datasets() -> Iterator[None]:
+    """While in effect, `capture_node` doesn't read a dataset with at least one axis: its `RawNode.data` is the
+    open `h5py.Dataset`, and `write_node` copies it in pieces of about `COPY_BYTES`. The file it was captured from
+    must stay open until the node is written (used by `icoschema.convert`, which streams a file)."""
+    token = _DEFERRED.set(True)
+    try:
+        yield
+    finally:
+        _DEFERRED.reset(token)
 
 
 @dataclass(frozen=True)
@@ -51,7 +72,7 @@ class RawNode:
     kind: Literal["group", "dataset", "soft_link", "external_link"]
     attrs: dict[str, RawAttr] = field(default_factory=dict)
     children: dict[str, RawNode] = field(default_factory=dict)
-    data: Any = None
+    data: Any = None  # the values (or, captured under `deferred_datasets`, the open h5py.Dataset to copy)
     dtype: np.dtype | None = None
     target: str | None = None  # the path of a soft link, or the path in the file of an external link
     filename: str | None = None  # the file of an external link
@@ -117,6 +138,9 @@ def capture_node(parent: h5py.Group, name: str) -> RawNode | None:
                     node.children[child] = captured
             return node
         if isinstance(obj, h5py.Dataset):
+            if _DEFERRED.get() and obj.shape:
+                obj[:1]  # fails now, as reading it whole would, for a type numpy can't hold
+                return RawNode("dataset", attrs=attrs, data=obj, dtype=obj.dtype)
             return RawNode("dataset", attrs=attrs, data=obj[()], dtype=obj.dtype)
     except Exception:
         logger.warning("Cannot keep %r (unsupported HDF5 type)", obj.name, exc_info=True)
@@ -173,9 +197,26 @@ def write_node(parent: h5py.Group, name: str, node: RawNode) -> None:
             write_node(group, child, raw)
         return
     data = node.data
-    size = int(np.prod(np.shape(data))) if np.shape(data) else 1
-    dataset = parent.create_dataset(name, data=data, dtype=node.dtype, **(COMPRESSION if size > 1 else {}))
+    if isinstance(data, h5py.Dataset):
+        dataset = copy_dataset(parent, name, data, node.dtype)
+    else:
+        size = int(np.prod(np.shape(data))) if np.shape(data) else 1
+        dataset = parent.create_dataset(name, data=data, dtype=node.dtype, **(COMPRESSION if size > 1 else {}))
     write_attrs(dataset, node.attrs)
+
+
+def copy_dataset(parent: h5py.Group, name: str, source: h5py.Dataset, dtype: np.dtype | None = None) -> h5py.Dataset:
+    """A new dataset `name` in `parent` with the values of `source` (at least one axis), copied in pieces of the
+    first axis of about `COPY_BYTES`; compressed like every dataset of more than one element."""
+    shape = tuple(source.shape)
+    size = math.prod(shape)
+    dataset = parent.create_dataset(name, shape=shape, dtype=dtype or source.dtype, **(COMPRESSION if size > 1 else {}))
+    if size:
+        row_bytes = max(1, source.dtype.itemsize * math.prod(shape[1:]))
+        step = max(1, COPY_BYTES // row_bytes)
+        for start in range(0, shape[0], step):
+            dataset[start : start + step] = source[start : start + step]
+    return dataset
 
 
 def _free_name(parent: h5py.Group, name: str) -> str:

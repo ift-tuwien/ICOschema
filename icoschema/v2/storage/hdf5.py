@@ -967,17 +967,20 @@ def load_bundle_with_extras(
     everything it has that this package doesn't model."""
     bundle = load_dataset_bundle(path, on_error=on_error)
     with h5py.File(path, "r") as f:
-        spec = _file_format(f, path)
-        layout = Layout(
-            table_name=_decode(f.attrs["primary_table"]),
-            multiple=_has_sources_layout(f, spec),
-            source_names=tuple(str(name) for name in bundle.recording.sources),
-            preprocessed_name=_decode(f.attrs["preprocessed_table"])
-            if "preprocessed_table" in f.attrs
-            else _PREPROCESSED_TABLE,
-        )
+        layout = layout_of(f, path, tuple(str(name) for name in bundle.recording.sources))
         extras = extras_of(f, layout, set(bundle.computations), {str(step.node) for step in bundle.steps})
     return bundle, extras
+
+
+def layout_of(f: h5py.File, path: str, source_names: tuple[str, ...]) -> Layout:
+    """The `Layout` of the open file `f` of this schema version (at `path`), whose sources are `source_names`."""
+    spec = _file_format(f, path)
+    return Layout(
+        table_name=_decode(f.attrs["primary_table"]),
+        multiple=_has_sources_layout(f, spec),
+        source_names=source_names,
+        preprocessed_name=_decode(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else _PREPROCESSED_TABLE,
+    )
 
 
 def load_dataset_bundle(path: str, *, on_error: Literal["skip", "raise"] = "skip") -> DatasetBundle:

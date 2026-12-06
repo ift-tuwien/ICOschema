@@ -44,7 +44,17 @@ def test_the_latest_is_a_registered_version() -> None:
 
 
 # defined once for all versions, not by the latest
-VERSION_NEUTRAL = {"read", "schema_version_of_file", "read_header", "open_arrays", "list_tree", "TreeNode", "TreeListing"}
+VERSION_NEUTRAL = {
+    "read",
+    "schema_version_of_file",
+    "read_header",
+    "open_arrays",
+    "list_tree",
+    "TreeNode",
+    "TreeListing",
+    "convert",
+    "compact",
+}
 
 
 def test_the_top_level_names_are_those_of_the_latest_schema_version() -> None:

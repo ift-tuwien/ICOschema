@@ -238,23 +238,31 @@ def extras_of(path: str, bundle: v1.DatasetBundle) -> Any:
     """
     import h5py
 
+    from .v2.storage import hdf5 as storage2
+
+    with h5py.File(path, "r") as f:
+        layout = v1_layout(f, tuple(str(name) for name in bundle.recording.sources))
+        return storage2.extras_of(f, layout, set(bundle.computations), {str(step.node) for step in bundle.steps})
+
+
+def v1_layout(f: Any, source_names: tuple[str, ...]) -> Any:
+    """Where the open schema version 1 HDF5 file `f` keeps what version 1 models, as the `Layout` of schema
+    version 2 that `extras_of` uses (`source_names`: the names of its sources)."""
     from .v1.storage import hdf5 as storage1
     from .v2.storage import hdf5 as storage2
 
     def text(value: Any) -> str:
         return value.decode() if isinstance(value, bytes) else str(value)
 
-    with h5py.File(path, "r") as f:
-        layout = storage2.Layout(
-            table_name=text(f.attrs["primary_table"]) if "primary_table" in f.attrs else "acceleration",
-            multiple="sources" in f.attrs and "sources" in f,
-            source_names=tuple(str(name) for name in bundle.recording.sources),
-            preprocessed_name=text(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else "preprocessed",
-            known_primary_attrs=frozenset(storage1._KNOWN_PRIMARY_ATTRS | {"Sensor_Range"}),
-            known_sensor_columns=frozenset(name for name, _ in storage1._SENSOR_DTYPE)
-            | frozenset(name for name, _ in storage2._SENSOR_DTYPE),
-        )
-        return storage2.extras_of(f, layout, set(bundle.computations), {str(step.node) for step in bundle.steps})
+    return storage2.Layout(
+        table_name=text(f.attrs["primary_table"]) if "primary_table" in f.attrs else "acceleration",
+        multiple="sources" in f.attrs and "sources" in f,
+        source_names=source_names,
+        preprocessed_name=text(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else "preprocessed",
+        known_primary_attrs=frozenset(storage1._KNOWN_PRIMARY_ATTRS | {"Sensor_Range"}),
+        known_sensor_columns=frozenset(name for name, _ in storage1._SENSOR_DTYPE)
+        | frozenset(name for name, _ in storage2._SENSOR_DTYPE),
+    )
 
 
 def file_as_v2(path: str) -> v2.DatasetBundle:

@@ -29,6 +29,10 @@ Without loading the samples (for long recordings, see doc/lazy-access.md):
         values = arrays.only_source().channel(1, 0, 100_000)
     icoschema.list_tree("any_file.hdf5", "/")               # the nodes of the file, one level at a time
 
+Converting a file of any schema version (or TDMS) to the latest one chunk by chunk (see doc/converting.md):
+
+    icoschema.convert("old.tdms", "new.hdf5", progress=lambda done, total: ...)
+
 Adding results to a file of the latest schema version in place, from numpy arrays (see doc/in-place-writing.md):
 
     icoschema.append_computation("file.hdf5", "rms/channel1", rms_values, unit="g", produced_by="rms")
@@ -43,6 +47,7 @@ The latest schema version is named in exactly two places: the second import belo
 from icoschema import v1, v2
 
 # Version-neutral: open a file of any schema version (as the latest one).
+from icoschema._convert import compact, convert
 from icoschema._lazy import open_arrays, read_header
 from icoschema._read import read, schema_version_of_file
 from icoschema._tree import TreeListing, TreeNode, list_tree
@@ -91,6 +96,8 @@ __all__ = [
     "append_computation_chunks",
     "append_preprocessed",
     "append_step",
+    "compact",
+    "convert",
     "hdf5_format_versions",
     "list_tree",
     "open_arrays",

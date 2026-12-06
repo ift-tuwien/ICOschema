@@ -151,8 +151,9 @@ anywhere), malformed computations and steps, and a `sensors` table with columns 
 as `sensors__original` next to the new one). They are in `bundle.preserved`, opaque to this package. Left out
 are only PyTables bookkeeping (`CLASS`, `TITLE`, ...) of the nodes this package models, and what a migration turns
 into something else (the v1 `conversion` flag and range columns become the channel's `LinearConversion`). Limits:
-preserved datasets are held in memory, HDF5 references can't be copied between files (this is logged), and a
-dataset is written back with the package's usual compression, not the chunking it had.
+preserved datasets are held in memory (`icoschema.convert` copies them in pieces), HDF5 references can't be copied
+between files (this is logged), and a dataset is written back with the package's usual compression, not the
+chunking it had.
 
 To open a file of any schema version in an application, use `icoschema.read(path)`: it returns the latest
 `DatasetBundle`, migrating an older file as above. `icoschema.schema_version_of_file(path)` tells the version of a
@@ -191,10 +192,24 @@ version (an older file's conversions migrated as above, its values unchanged); `
 `icoschema.v1.open_arrays`, ... keep a file's own version. `list_tree` lists what the file has, nodes this
 package doesn't model included.
 
+### Converting a file without loading its samples
+
+`icoschema.convert(source, destination)` writes a file of any kind (TDMS, HDF5 of schema version 1 or 2) as an HDF5
+file of the latest schema version, chunk by chunk: the file `icoschema.read(source).to_hdf5(destination)` (or
+`migrate.convert_file`) writes, with everything it carries, in a fraction of the memory (a 5 million row
+recording: 18 MB of allocations instead of 1.4 GB). It writes under a temporary name and renames, never replaces
+an existing file, and reports `progress(done, total)`. `icoschema.compact(path)` rewrites a file of the latest
+version the same way, to give back the space of removed nodes. See [doc/converting.md](doc/converting.md):
+
+```python
+icoschema.convert("measurement.tdms", "analysis.hdf5", chunk_rows=262_144, progress=print)
+icoschema.compact("analysis.hdf5")
+```
+
 ### Writing results into a file in place
 
 `to_hdf5` rewrites the whole file. To add a result to a measurement on disk, write it from numpy arrays into the
-file in place (schema version 2; a file of version 1 is refused: convert it with `icoschema.migrate.convert_file`).
+file in place (schema version 2; a file of version 1 is refused: convert it with `icoschema.convert`).
 See [doc/in-place-writing.md](doc/in-place-writing.md) for the checks, crash safety and the one-writer rule:
 
 ```python

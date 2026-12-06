@@ -39,7 +39,7 @@ icoschema.append_computation(path, "fft/channel1", new_spectrum, unit="g")
 ## Files of schema version 1
 
 They are not written to: every function raises `ValueError` ("... migrate it first
-(icoschema.migrate.convert_file)"). Convert the file (`icoschema.migrate.convert_file(old, new)`) and write to the new
+(icoschema.migrate.convert_file)"). Convert the file (`icoschema.convert(old, new)`, see `converting.md`) and write to the new
 one.
 
 ## Computations
@@ -101,7 +101,8 @@ after the move. So:
 
 Limits: HDF5 has no journal, so a kill while the library itself writes its metadata can still damage a file (the
 tests kill a writer during the data of a computation, which is where it spends its time, and read the file
-afterwards). The space of a removed or abandoned node stays in the file until it is repacked (`h5repack`).
+afterwards). The space of a removed or abandoned node stays in the file until it is rewritten (`icoschema.compact(path)`,
+see `converting.md`, or `h5repack`).
 
 ## One writer at a time
 
