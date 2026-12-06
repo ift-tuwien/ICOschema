@@ -1,9 +1,8 @@
-# TDMS file layout for ICOschema: draft for review
+# TDMS file layout for ICOschema: draft
 
 Status: **draft, not implemented.** ICOschema already reads the two layouts the acquisition software writes today
 (called *legacy* below, recognised by the absence of a version property). This draft defines a clean, versioned layout
-so the reader no longer has to guess. We would like the acquisition team to check every rule and answer the questions
-in the last section.
+so the reader no longer has to guess.
 
 ## 1. Principles
 
@@ -163,23 +162,3 @@ Files without `icoschema_format_version` keep working unchanged: the reader acce
 `STU1_...`, `STU2_...` (several sources). The new layout makes this name matching unnecessary. Differences to the new
 layout: all waveforms are in one `rawdata` group, the sensor name is the channel name, the quality channel is
 `signalQuality`, and there is no `channel1` marking a source.
-
-## 6. Questions for the acquisition team
-
-1. **Lost packets.** When packets are lost, does the software write filler samples (zeros or repeated values) so the
-   waveform stays gap-free, or does it leave them out? If left out, the time axis of that source would be wrong.
-2. **Meaning of quality values.** Is each value the percentage of packets received in its interval? What interval, and
-   is it always `wf_increment` of the quality channel?
-3. **Start time.** Is `wf_start_time` UTC, and identical on all channels of an STU? May it differ between STUs
-   (we assume yes)?
-4. **Channels per STU.** Is 3 the maximum? Do all channels of an STU always have the same rate and length? If a slower
-   auxiliary signal (e.g. temperature) must be stored, it would have to go in its own group (its own source).
-5. **Names.** Can the software write channels as `channel1..channel3` with the sensor name in a `name` property, and
-   the quality channel as `quality`, to match the HDF5 files (today the sensor name is the channel name and the quality
-   channel is `signalQuality`)? Should group names equal the STU id?
-6. **Where the data comes from.** Can the software put `stu_id`, `sth_id` and the ADC settings (`adc_reference_voltage`,
-   `adc_prescaler`, `adc_acquisition_time`, `adc_oversample_rate`) on the source group, and the sensor properties
-   (`sensor_id`, `sensor_type`, `dimension`, `phys_*`, `volt_*`) on the channels? Which of them does it know today?
-7. **Scaling.** Are values stored raw (int16) with NI scaling, or already scaled floats?
-8. **Version numbering.** Is sharing the version numbers with the HDF5 format (`1.4`) acceptable, or should TDMS have
-   its own?

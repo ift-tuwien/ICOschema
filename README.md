@@ -655,10 +655,6 @@ classDiagram
     DatasetBundle o-- "0..*" ComputationStep : steps
 ```
 
-## Open questions
-
-- All channels of one `Source` share one `timestamp`/`counter` array set, i.e. one sample rate per source. Mixing sensors with different data rates on different channels of the same STU/STH combination isn't representable — would likely need a per-channel rate/timestamp. Different *sources* may have different rates.
-
 ## Development
 
 In the text below we assume that you installed:
