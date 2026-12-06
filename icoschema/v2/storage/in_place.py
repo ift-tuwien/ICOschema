@@ -178,7 +178,7 @@ def _derived_attrs(
     description: str | None,
 ) -> dict[str, str | None]:
     if source is not None and source not in _source_names(f, spec):
-        raise ValueError(f"no such source: {source!r} (the file has {_source_names(f, spec)})")
+        raise KeyError(f"no such source: {source!r} (the file has {_source_names(f, spec)})")
     attrs = {
         "unit": unit,
         "produced_by": produced_by,
@@ -494,7 +494,7 @@ def _preprocessed_place(
                 raise ValueError(f"the file has {len(sources)} sources ({list(sources)}); say which one the table is for")
             source = next(iter(sources))
         if source not in sources:
-            raise ValueError(f"no such source: {source!r}")
+            raise KeyError(f"no such source: {source!r}")
         table_name = _decode(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else _PREPROCESSED_TABLE
         parent = f"{_SOURCES_GROUP}/{source}" if _has_sources_layout(f, spec) else ""
         target = f"{parent}/{table_name}" if parent else table_name
@@ -612,8 +612,8 @@ def _write_chunks(
 
 def remove_preprocessed(path: str | os.PathLike[str], source: str | None = None) -> None:
     """Remove the preprocessed table of `source` (default: the only source) from the file at `path`. Steps that
-    were computed from it are not touched (as when it is replaced). Raises `KeyError` if the source has no table,
-    `ValueError` for an unknown source or a file with several and none named."""
+    were computed from it are not touched (as when it is replaced). Raises `KeyError` if the source is unknown or has no table,
+    `ValueError` for a file with several sources and none named."""
     with _writable(path, "") as (f, spec):
         names = _source_names(f, spec)
         if source is None:
@@ -621,14 +621,14 @@ def remove_preprocessed(path: str | os.PathLike[str], source: str | None = None)
                 raise ValueError(f"the file has {len(names)} sources ({names}); say which one")
             source = names[0]
         if source not in names:
-            raise ValueError(f"no such source: {source!r}")
+            raise KeyError(f"no such source: {source!r}")
         if "preprocessed_table" not in f.attrs:
-            raise KeyError(source)
+            raise KeyError(f"source {source!r} has no preprocessed table")
         table_name = _decode(f.attrs["preprocessed_table"])
         multiple = _has_sources_layout(f, spec)
         target = f"{_SOURCES_GROUP}/{source}/{table_name}" if multiple else table_name
         if not isinstance(f.get(target), h5py.Dataset):
-            raise KeyError(source)
+            raise KeyError(f"source {source!r} has no preprocessed table")
         others = [
             name for name in names if name != source and multiple and isinstance(f.get(f"{_SOURCES_GROUP}/{name}/{table_name}"), h5py.Dataset)
         ]

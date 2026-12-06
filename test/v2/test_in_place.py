@@ -128,7 +128,7 @@ def test_keys_are_checked(tmp_path: Path) -> None:
         v2.append_computation(path, "rms/ch1/more", np.ones(2))
     with pytest.raises(ValueError, match="group of other computations"):
         v2.append_computation(path, "rms", np.ones(2), overwrite=True)
-    with pytest.raises(ValueError, match="no such source"):
+    with pytest.raises(KeyError, match="no such source"):
         v2.append_computation(path, "x", np.ones(2), source="nope")
     with pytest.raises(TypeError, match="params must be a str"):
         v2.append_computation(path, "x", np.ones(2), params={"a": 1})  # type: ignore[arg-type]
@@ -575,7 +575,7 @@ def test_a_preprocessed_table_is_removed(tmp_path: Path) -> None:
         assert "preprocessed_table" not in f.attrs
     with pytest.raises(KeyError):
         v2.remove_preprocessed(path)
-    with pytest.raises(ValueError, match="no such source"):
+    with pytest.raises(KeyError, match="no such source"):
         v2.remove_preprocessed(path, "nope")
 
 

@@ -260,9 +260,9 @@ class ArraySource(GridMixin):
 
     def quality(self, start: int = 0, stop: int | None = None) -> np.ndarray:
         """Values `start` to `stop` of the quality channel (percent, its own rate: see `header.quality`).
-        Raises `ValueError` for a source without one."""
+        Raises `KeyError` for a source without one."""
         if self.quality_reader is None or self.header.quality is None:
-            raise ValueError(f"source {self.name!r} has no quality channel")
+            raise KeyError(f"source {self.name!r} has no quality channel")
         start, stop = _bounds(start, stop, self.header.quality.length)
         return self.quality_reader(start, stop)
 

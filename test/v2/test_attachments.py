@@ -78,7 +78,7 @@ def test_names_are_checked_and_duplicates_need_overwrite() -> None:
         bundle.with_picture("p", ["y"])
     assert bundle.with_file("f", b"2", overwrite=True).files["f"].content == b"2"
     assert bundle.without_file("f").files == {} and bundle.without_picture("p").pictures == {}
-    with pytest.raises(ValueError, match="no such file"):
+    with pytest.raises(KeyError, match="no such file"):
         bundle.without_file("nope")
 
 

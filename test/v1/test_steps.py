@@ -59,7 +59,7 @@ def test_computations_of_and_unmanaged_keys():
     bundle = _bundle_with_two_steps()
     assert set(bundle.computations_of("a")) == {"a/channel1", "a/channel1.sample_range"}
     assert bundle.unmanaged_keys() == {"loose/x"}
-    with pytest.raises(ValueError, match="no such step"):
+    with pytest.raises(KeyError, match="no such step"):
         bundle.computations_of("nope")
 
 
@@ -70,7 +70,7 @@ def test_without_steps_drops_steps_and_their_computations_and_renumbers():
 
 
 def test_without_steps_rejects_an_unknown_node():
-    with pytest.raises(ValueError, match="no such step"):
+    with pytest.raises(KeyError, match="no such step"):
         _bundle_with_two_steps().without_steps(["nope"])
 
 

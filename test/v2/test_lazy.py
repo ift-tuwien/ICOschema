@@ -274,7 +274,7 @@ def test_a_source_without_counter_or_quality_says_so() -> None:
         with pytest.raises(ValueError, match="several|2 sources"):
             arrays.only_source()
         first, second = arrays["stu1"], arrays["stu2"]
-        with pytest.raises(ValueError, match="no quality"):
+        with pytest.raises(KeyError, match="no quality"):
             first.quality()
         with pytest.raises(KeyError):
             second.counter()

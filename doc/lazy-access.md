@@ -222,39 +222,23 @@ converted file loses nothing. The in-place writers and the attachment functions 
 These came up in the review of this branch (W3, ICOtronic-Suite-results `docs/redesign/notes/W3-review.md`). They
 change behaviour or the dependencies, so they are left as they are until decided.
 
-**B2: the 8-bit packet counter can't tell some losses apart.** The grid counts lost packets from the difference
-of consecutive counter values mod 256. A gap of exactly 256·k lost packets looks like no gap (the grid is k·256
-packets too short and every later timestamp shifted, silently); a gap of 255 (mod 256) makes two consecutive
-packets look like one long one (`ValueError: inconsistent rows per packet`, so preprocessing fails while
-`read_header` and the import succeed). Options:
-1. Count wraps from the timestamps: lost packets = `round(dt / packet_period) - 1` where the timestamp gap is
-   larger than a packet period allows (the full `Source` and both lazy readers, one shared function).
-2. Keep the counter, and warn (a header flag such as `suspect_gaps`) where the timestamp gap disagrees with the
-   counter by a packet period or more.
-3. Only document the limit.
-Recommendation: 1, with 2's check as its test: the timestamps are there in every file with a counter, and the
-grid is what every later step is built on. It changes `sample_index`/`grid_length` for affected files, so it
-needs a decision and a note in the release.
+**B2 (done): the 8-bit packet counter can't tell some losses apart.** Lost packets are counted from the counter
+only (the timestamps of a Bluetooth recording vary far too much), so a gap of exactly 256 * k lost packets looks
+like no gap (the grid is too short, later timestamps shift without an error) and one of 255 (mod 256) makes two
+packets look like one (`rows_per_packet` and the preprocessing raise). `Source.suspect_gaps()` and
+`ArraySource.suspect_gaps()` return an `icoschema.GapReport` that warns of both: `inconsistent_run_lengths` (from
+the counter alone) and `hidden_gaps` / `first_hidden_row` (a packet interval the timestamps place at least 128
+packets later than the counter explains; a heuristic, so a connection that stalls and then delivers everything late
+is flagged too). The grid itself never changes. It is a method and not a header field because it needs a pass
+over the counter and the timestamps, which a header read does not do.
 
-**L2: a GPLv3+ runtime dependency (done on this branch).** `rfc3987` 1.3.8 came in through `linkml[format]` →
-`jsonschema[format]`. The package imports only `linkml_runtime` (the generated classes and `migrate.py`), so
-`pyproject.toml` now depends on `linkml-runtime` and `linkml` (the generators for `scripts/generate.py`) is in the
-development group. `uv tree --no-dev` no longer contains `linkml`, `rfc3987`, `sphinx` or `docutils`; the tests and
-the generated-code check pass. Left for the owner: confirm the licences of what `linkml-runtime` still brings
-(`rdflib`, `jsonschema`, ...).
+**B4 (done): in-place writes need no reader open, and nothing waits.** Keeping serialisation the application's job
+(ICOanalyze: a per-file reader/writer lock); a file in use raises `icoschema.FileBusyError`, an `OSError` that
+only HDF5's file locking raises, so "busy, try again" differs from a real I/O error. No `wait=` option.
 
-**B4: in-place writes need no reader open, and nothing waits.** A write while any reader (also in this process)
-has the file open fails with `OSError` (`in-place-writing.md`). The application has to serialise (ICOanalyze: a
-per-file reader/writer lock). Options: 1. keep it the application's job (documented); 2. add a `wait=` timeout
-to the writers that retries on the lock error. Recommendation: 1, plus a distinct exception type (a subclass of
-`OSError`, e.g. `FileBusyError`) so that an application can tell "busy, retry" from a real I/O error.
-
-**B8: error types.** A missing counter raises `KeyError` but a missing quality channel `ValueError`;
-`remove_preprocessed` raises `KeyError` or `ValueError` depending on the case. Changing them breaks callers that
-catch the current types. Recommendation: one rule (`KeyError` for "no such thing", `ValueError` for "this file or
-argument is wrong") applied in the next minor release, with the old types listed in the release notes. Also the
-v1 and v2 `lazy.py` are near copies (every fix is made twice, as in this batch); moving the version-neutral grid
-code to one module is worth it before more fixes land.
+**B8 (done): error types.** `KeyError` for "no such thing" (source, step, picture, file, column, quality channel,
+computation, node), `ValueError` for "this file or argument is wrong". The sites that changed are listed in
+`doc/releases/unreleased.md`. The grid code of the v1 and v2 lazy readers is one module now (`icoschema/_grid.py`).
 
 **Limits defaults.** `max_nodes` is 100 on purpose (owner's decision): a recording has about 2 to 15 nodes, a long
 computation chain some dozens, and every open walks all nodes (about 20 µs each), so a small bound keeps each open
