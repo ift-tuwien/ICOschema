@@ -39,7 +39,8 @@ Format versions of schema version 2 are registered in `_FORMATS` (the part befor
   string arrays, absent fields omitted), read back ordered by `step_index` and renumbered 0, 1, 2, ...
 
 Everything a file has that is not described here is kept, not dropped, and written back where it was (see
-`preserved.py`). Every dataset with more than one element is stored gzip-compressed (with shuffle). An unknown version is
+`preserved.py`), except `/.icoschema_staging/` (`STAGING_GROUP`): what an in-place write that was killed left
+(see `in_place.py`), which readers ignore. Every dataset with more than one element is stored gzip-compressed (with shuffle). An unknown version is
 rejected, so an older reader never silently drops parts of a newer file.
 
 This module is an internal implementation detail. Don't import it directly
@@ -57,6 +58,7 @@ from typing import Literal
 import h5py
 import numpy as np
 
+from icoschema._safety import _open_unlocked, open_hdf5
 from icoschema._version import software_id
 
 from ..model.attachments import EmbeddedFile
@@ -101,6 +103,9 @@ _PROVENANCE_ATTRS = ("source_format", "source_format_version", "reader")
 _COMPUTATIONS_GROUP = "computations"
 _STEPS_GROUP = "steps"
 _SOURCES_GROUP = "sources"
+STAGING_GROUP = ".icoschema_staging"
+"""Where an in-place write (see `in_place.py`) builds a node before it moves it to its place. Only a process
+that was killed while writing leaves anything here; readers ignore it and the next in-place write removes it."""
 _STEP_STRING_ATTRS = (
     "producer",
     "params",
@@ -348,7 +353,7 @@ def _file_format(f: h5py.File, path: str) -> FormatSpec:
 
 
 def load_recording(path: str) -> Recording:
-    with h5py.File(path, "r") as f:
+    with open_hdf5(path, "r") as f:
         return _file_format(f, path).read(f)
 
 
@@ -549,17 +554,21 @@ def _write_preprocessed_table(f: h5py.Group, preprocessed: PreprocessedRecording
 def _write_steps(f: h5py.File, steps: list[ComputationStep]) -> None:
     group = f.create_group(_STEPS_GROUP)
     for step in steps:
-        step_group = group.create_group(str(step.node))
-        step_group.attrs["step_index"] = int(step.step_index)
-        for name in _STEP_STRING_ATTRS:
-            value = getattr(step, name)
-            if value is not None:
-                # LinkML enums render as a str subclass h5py can't store; encode/decode yields a plain str.
-                step_group.attrs[name] = str(value).encode().decode()
-        if step.duration_s is not None:
-            step_group.attrs["duration_s"] = float(step.duration_s)
-        for name in _STEP_LIST_ATTRS:
-            step_group.attrs.create(name, [str(v) for v in getattr(step, name)], dtype=h5py.string_dtype())
+        _write_step_attrs(group.create_group(str(step.node)), step)
+
+
+def _write_step_attrs(step_group: h5py.Group, step: ComputationStep) -> None:
+    """Every field of `step` (but its `node`, the group's name) as an attribute of `step_group`."""
+    step_group.attrs["step_index"] = int(step.step_index)
+    for name in _STEP_STRING_ATTRS:
+        value = getattr(step, name)
+        if value is not None:
+            # LinkML enums render as a str subclass h5py can't store; encode/decode yields a plain str.
+            step_group.attrs[name] = str(value).encode().decode()
+    if step.duration_s is not None:
+        step_group.attrs["duration_s"] = float(step.duration_s)
+    for name in _STEP_LIST_ATTRS:
+        step_group.attrs.create(name, [str(v) for v in getattr(step, name)], dtype=h5py.string_dtype())
 
 
 # ── read: ComputationStep ───────────────────────────────────────────────────
@@ -699,8 +708,15 @@ def save_recording(
 def _write_derived_dataset(computations_group: h5py.Group, key: str, derived: DerivedDataset) -> None:
     array = np.asarray(derived.values, dtype=derived.dtype).reshape(derived.shape)
     ds = _create_dataset(computations_group, key, array)
-    for attr_name in ("unit", "produced_by", "produced_at", "params", "description"):
-        value = getattr(derived, attr_name)
+    _write_derived_attrs(ds, {name: getattr(derived, name) for name in _DERIVED_ATTRS})
+
+
+_DERIVED_ATTRS = ("unit", "produced_by", "produced_at", "params", "description")
+"""The fields of a `DerivedDataset` stored as attributes of its dataset (`shape`/`dtype` are the dataset's)."""
+
+
+def _write_derived_attrs(ds: h5py.Dataset, attrs: dict[str, str | None]) -> None:
+    for attr_name, value in attrs.items():
         if value is not None:
             ds.attrs[attr_name] = value
 
@@ -758,7 +774,7 @@ def save_dataset_bundle(
     tables = _tables_by_source(bundle)
     spec = _choose_format(bundle, format_version)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with h5py.File(path, "w") as f:
+    with _open_unlocked(path, "w") as f:
         multiple = _write_recording(f, bundle.recording, table_name, spec)
         _write_provenance(f, bundle.provenance)
         f.attrs["icoschema_format_version"] = spec.version
@@ -787,7 +803,7 @@ PREPROCESSED_TOKEN = "{preprocessed}"
 with the names of the writer, not those of the file it was read from)."""
 
 _STEP_KNOWN_ATTRS = {"step_index", "duration_s", *_STEP_STRING_ATTRS, *_STEP_LIST_ATTRS}
-_DERIVED_KNOWN_ATTRS = {"unit", "produced_by", "produced_at", "params", "description"}
+_DERIVED_KNOWN_ATTRS = set(_DERIVED_ATTRS)
 _ROOT_KNOWN_ATTRS = frozenset(
     {"icoschema_format_version", "primary_table", "writer", "preprocessed_table", "sources", *_PROVENANCE_ATTRS}
 )
@@ -832,7 +848,7 @@ def _root_known(f: h5py.File, layout: Layout) -> set[str]:
     """The names at the root of the file that belong to the layout (not the attachments, see `Extras`)."""
     known = {name for name in (_COMPUTATIONS_GROUP, _STEPS_GROUP) if _is_group(f, name)}
     known |= {_SOURCES_GROUP} if layout.multiple else layout.source_children
-    return known
+    return known | {STAGING_GROUP}
 
 
 def _absorb(into: Preserved, other: Preserved) -> None:
@@ -951,18 +967,21 @@ def load_bundle_with_extras(
     """`load_dataset_bundle`, and with it the `Extras` of the file: its pictures and embedded files and
     everything it has that this package doesn't model."""
     bundle = load_dataset_bundle(path, on_error=on_error)
-    with h5py.File(path, "r") as f:
-        spec = _file_format(f, path)
-        layout = Layout(
-            table_name=_decode(f.attrs["primary_table"]),
-            multiple=_has_sources_layout(f, spec),
-            source_names=tuple(str(name) for name in bundle.recording.sources),
-            preprocessed_name=_decode(f.attrs["preprocessed_table"])
-            if "preprocessed_table" in f.attrs
-            else _PREPROCESSED_TABLE,
-        )
+    with open_hdf5(path, "r") as f:
+        layout = layout_of(f, path, tuple(str(name) for name in bundle.recording.sources))
         extras = extras_of(f, layout, set(bundle.computations), {str(step.node) for step in bundle.steps})
     return bundle, extras
+
+
+def layout_of(f: h5py.File, path: str, source_names: tuple[str, ...]) -> Layout:
+    """The `Layout` of the open file `f` of this schema version (at `path`), whose sources are `source_names`."""
+    spec = _file_format(f, path)
+    return Layout(
+        table_name=_decode(f.attrs["primary_table"]),
+        multiple=_has_sources_layout(f, spec),
+        source_names=source_names,
+        preprocessed_name=_decode(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else _PREPROCESSED_TABLE,
+    )
 
 
 def load_dataset_bundle(path: str, *, on_error: Literal["skip", "raise"] = "skip") -> DatasetBundle:
@@ -977,7 +996,7 @@ def load_dataset_bundle(path: str, *, on_error: Literal["skip", "raise"] = "skip
     recording = load_recording(path)
     computations: dict[str, DerivedDataset] = {}
 
-    with h5py.File(path, "r") as f:
+    with open_hdf5(path, "r") as f:
         preprocessed_tables = _load_preprocessed(f, path, recording)
         group = f.get(_COMPUTATIONS_GROUP)
         if group is not None:

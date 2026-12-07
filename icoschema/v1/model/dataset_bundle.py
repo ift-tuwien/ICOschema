@@ -33,6 +33,8 @@ import math
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from icoschema._safety import read_head
+
 from ..schema.generated import dataset as generated
 from ..schema.generated.dataset import ComputationStep, DerivedDataset
 from .preprocessed_recording import PreprocessedRecording
@@ -148,8 +150,7 @@ class DatasetBundle(generated.DatasetBundle):
     def from_file(cls, path: str) -> DatasetBundle:
         """Load a DatasetBundle from an HDF5 or TDMS file, told apart by the
         file's first bytes (not its name)."""
-        with open(path, "rb") as f:
-            head = f.read(8)
+        head = read_head(path)
         if head.startswith(TDMS_SIGNATURE):
             return cls.from_tdms(path)
         if head == HDF5_SIGNATURE:
@@ -194,9 +195,9 @@ class DatasetBundle(generated.DatasetBundle):
 
     def preprocessed_for(self, source: str) -> PreprocessedRecording | None:
         """The preprocessed table of `source`, or `None` if it has none.
-        Raises `ValueError` for an unknown source."""
+        Raises `KeyError` for an unknown source."""
         if source not in self.recording.sources:
-            raise ValueError(f"no such source: {source!r}")
+            raise KeyError(f"no such source: {source!r}")
         for table in self._tables():
             if table.source == source:
                 return table
@@ -248,7 +249,7 @@ class DatasetBundle(generated.DatasetBundle):
                 )
             name = str(next(iter(recording.sources)))
         if name not in recording.sources:
-            raise ValueError(f"no such source: {name!r}")
+            raise KeyError(f"no such source: {name!r}")
         model_preprocessed = dataclasses.replace(model_preprocessed, source=name)
         validate_preprocessed(cast(Source, recording.sources[name]), model_preprocessed)
         kept = [table for table in self._tables() if table.source != name]
@@ -260,11 +261,11 @@ class DatasetBundle(generated.DatasetBundle):
         """A copy of this bundle without the preprocessed table of `source`,
         or without any if none is named (steps and computations are kept --
         dropping what was computed from the table is up to the caller).
-        Raises `ValueError` if `source` is unknown or has no table."""
+        Raises `KeyError` if `source` is unknown or has no table."""
         if source is None:
             return self._copy(preprocessed_tables=[])
         if self.preprocessed_for(source) is None:
-            raise ValueError(f"source {source!r} has no preprocessed table")
+            raise KeyError(f"source {source!r} has no preprocessed table")
         return self._copy(preprocessed_tables=[table for table in self._tables() if table.source != source])
 
     # ── computations and steps ────────────────────────────────────────────
@@ -294,11 +295,11 @@ class DatasetBundle(generated.DatasetBundle):
         computations they list in `output_keys`. The remaining steps keep
         their order and are renumbered 0, 1, 2, ... Nothing else is dropped:
         what depends on a removed step is up to the caller. Raises
-        `ValueError` for an unknown node."""
+        `KeyError` for an unknown node."""
         nodes = set(nodes)
         unknown = nodes - {step.node for step in self._steps()}
         if unknown:
-            raise ValueError(f"no such step(s): {sorted(unknown)}")
+            raise KeyError(f"no such step(s): {sorted(unknown)}")
         removed_keys = {key for step in self._steps() if step.node in nodes for key in step.output_keys}
         kept = [step for step in self._steps() if step.node not in nodes]
         return self._copy(
@@ -308,11 +309,11 @@ class DatasetBundle(generated.DatasetBundle):
 
     def computations_of(self, node: str) -> dict[str, DerivedDataset]:
         """The computations step `node` wrote (its `output_keys`), by key.
-        Raises `ValueError` for an unknown node."""
+        Raises `KeyError` for an unknown node."""
         for step in self._steps():
             if step.node == node:
                 return {key: self.computations[key] for key in step.output_keys}
-        raise ValueError(f"no such step: {node!r}")
+        raise KeyError(f"no such step: {node!r}")
 
     def source_of(self, node: str) -> str | None:
         """The name of the Source that `node` ultimately comes from.
@@ -356,9 +357,9 @@ class DatasetBundle(generated.DatasetBundle):
 
     def computations_for_source(self, source: str) -> dict[str, DerivedDataset]:
         """The computations of the steps that trace back to `source` (see
-        `source_of`), by key. Raises `ValueError` for an unknown source."""
+        `source_of`), by key. Raises `KeyError` for an unknown source."""
         if source not in self.recording.sources:
-            raise ValueError(f"no such source: {source!r}")
+            raise KeyError(f"no such source: {source!r}")
         found: dict[str, DerivedDataset] = {}
         for step in self._steps():
             try:

@@ -135,8 +135,11 @@ bundle.to_hdf5("some_file.hdf5")
 ```
 
 To add one to a file that is already on disk without loading it (a measurement can be large), use
-`icoschema.v2.attachments` (`add_picture`, `add_file`, `list_files`, `read_file`, `read_pictures`,
-`remove_file`); it changes the file in place.
+`icoschema.v2.attachments` (`add_picture`, `add_file`, `add_file_from` (a path or a stream, in pieces), `list_files`,
+`read_file`, `iter_file` (in pieces), `read_pictures`, `read_picture` (one image of a set, reading only that one),
+`remove_file`); it changes the file in place. A name is one picture set or file, wherever the data acquisition stored
+it (`/pictures/` or an array at the root, `/files/` or `/embedded_files/`): they are listed together (`legacy=True` marks
+the old place), removed alike, and adding one over an old one needs `overwrite=True` and moves it to the new place.
 
 Files written by the data acquisition before these groups existed keep the picture sets as arrays at the root of
 the file (a name with "picture" in it) and the embedded files under `/embedded_files/`. Reading finds them there,
@@ -151,12 +154,101 @@ anywhere), malformed computations and steps, and a `sensors` table with columns 
 as `sensors__original` next to the new one). They are in `bundle.preserved`, opaque to this package. Left out
 are only PyTables bookkeeping (`CLASS`, `TITLE`, ...) of the nodes this package models, and what a migration turns
 into something else (the v1 `conversion` flag and range columns become the channel's `LinearConversion`). Limits:
-preserved datasets are held in memory, HDF5 references can't be copied between files (this is logged), and a
-dataset is written back with the package's usual compression, not the chunking it had.
+preserved datasets are held in memory (`icoschema.convert` copies them in pieces), HDF5 references can't be copied
+between files (this is logged), and a dataset is written back with the package's usual compression, not the
+chunking it had.
 
 To open a file of any schema version in an application, use `icoschema.read(path)`: it returns the latest
 `DatasetBundle`, migrating an older file as above. `icoschema.schema_version_of_file(path)` tells the version of a
 file without reading it. (A TDMS file has no format version, so it always counts as version 1.)
+
+### Reading a file without loading its samples
+
+`icoschema.read` holds every sample as a Python object, far too much memory for a long recording. These functions
+read only what is asked for (HDF5 of any schema version, and TDMS); see [doc/lazy-access.md](doc/lazy-access.md)
+for what each reads and its memory guarantees:
+
+```python
+import json
+
+import icoschema
+
+header = icoschema.read_header("measurement.hdf5")    # no samples: sources, channels, sensors, conversions,
+header.sources[0].row_count                           # ADC settings, start times, MACs, computations (shape,
+header.sources[0].channel_sampling_frequency()        # dtype, attributes), steps, pictures, files, unknown nodes
+json.dumps(header.to_dict())                          # every header is a JSON-encodable dict
+
+with icoschema.open_arrays("measurement.hdf5") as arrays:   # numpy slices, read when asked for
+    source = arrays.only_source()                     # or arrays["stu1"]
+    for start, stop in source.chunks(1_000_000):      # stream a recording of any length
+        values = source.channel(1, start, stop)       # also timestamp, counter, quality, preprocessed.channel(...)
+        grid = source.sample_index(start, stop)       # positions on the gap-free grid, as Source.sample_index
+    source.filled_mask(0, 10_000)                     # (grid positions) True where packets were lost
+    arrays.computations["rms/ch1"].read(0, 100)       # derived datasets, by slices of their first axis
+
+icoschema.list_tree("measurement.hdf5", "/")          # the nodes of the file, one level at a time
+icoschema.list_tree("measurement.tdms", "/rawdata")   # (TDMS: groups and channels with their properties)
+icoschema.list_tree(path, "/steps", offset=0, limit=100, preview=10)  # a page of children (`total`), first values
+icoschema.read_node(path, "/sources/stu1/recording", 0, 1000)         # a slice of any dataset, JSON-safe
+```
+
+Like `icoschema.read`, `read_header` and `open_arrays` give the latest schema version's classes for a file of any
+version (an older file's conversions migrated as above, its values unchanged); `icoschema.v1.read_header`,
+`icoschema.v1.open_arrays`, ... keep a file's own version. `list_tree` lists what the file has, nodes this
+package doesn't model included.
+
+These functions (and `convert`, `compact`, the attachment functions and the in-place writers) are meant for files
+from anywhere, uploads included: an HDF5 file with a node whose values or target are outside the file (external
+storage, a virtual dataset, an external or soft link) is refused as a whole with `icoschema.UnsafeFileError` (a
+`ValueError` naming the node), and what they read is bounded by `icoschema.Limits` (attribute sizes, texts,
+children, bytes per read; every cut is flagged). `icoschema.read` and the other full readers don't make these
+checks. See "Files that are refused" and "Limits" in [doc/lazy-access.md](doc/lazy-access.md):
+
+```python
+try:
+    header = icoschema.read_header(upload, limits=icoschema.Limits(max_attribute_bytes=256_000))
+except icoschema.UnsafeFileError as error:
+    print(f"refused: {error.node}")
+header.skipped_attributes                             # attributes left out for their size (usually empty)
+```
+
+### Converting a file without loading its samples
+
+`icoschema.convert(source, destination)` writes a file of any kind (TDMS, HDF5 of schema version 1 or 2) as an HDF5
+file of the latest schema version, chunk by chunk: the file `icoschema.read(source).to_hdf5(destination)` (or
+`migrate.convert_file`) writes, with everything it carries, in a fraction of the memory (a 5 million row
+recording: 18 MB of allocations instead of 1.4 GB). It writes under a temporary name, syncs it to the disk and
+renames, never replaces an existing file, and reports `progress(done, total)`. `icoschema.compact(path)` rewrites a file of the latest
+version the same way, to give back the space of removed nodes. See [doc/converting.md](doc/converting.md):
+
+```python
+icoschema.convert("measurement.tdms", "analysis.hdf5", chunk_rows=262_144, progress=print)
+icoschema.compact("analysis.hdf5")
+```
+
+### Writing results into a file in place
+
+`to_hdf5` rewrites the whole file. To add a result to a measurement on disk, write it from numpy arrays into the
+file in place (schema version 2; a file of version 1 is refused: convert it with `icoschema.convert`).
+See [doc/in-place-writing.md](doc/in-place-writing.md) for the checks, crash safety and the one-writer rule:
+
+```python
+icoschema.append_computation(path, "fft/channel1", spectrum, unit="g", produced_by="fft")    # a numpy array
+icoschema.append_computation_chunks(path, "stft/channel1", (f[np.newaxis] for f in frames))  # piece by piece
+icoschema.append_step(path, icoschema.ComputationStep(node="fft", step_index=0, producer="fft",
+                                                      output_keys=["fft/channel1", "stft/channel1"]))
+icoschema.append_preprocessed(path, timestamp=ts, channels={"channel1": ch1}, channel_sampling_frequency=fs,
+                              sampling_frequency_source="hardware", fill_method="feed-hold", producer="my-app")
+icoschema.append_preprocessed_chunks(path, pieces, channel_sampling_frequency=fs, ...)  # pieces of rows
+icoschema.remove_preprocessed(path, "stu1")
+icoschema.remove_step(path, "fft")             # and the computations only it lists, to run it again
+icoschema.remove_computation(path, "fft/channel1")   # one no step lists
+```
+
+The computations go first and the step last (`append_step` refuses outputs that aren't in the file); each node is
+built in a staging group and moved to its place when complete, so an exception or a killed process never leaves
+half a result. One writer at a time, and no reader open while writing (HDF5's file locking makes either raise
+`OSError`).
 
 ### TDMS files (read-only)
 
@@ -562,10 +654,6 @@ classDiagram
     DatasetBundle o-- "0..*" DerivedDataset : computations
     DatasetBundle o-- "0..*" ComputationStep : steps
 ```
-
-## Open questions
-
-- All channels of one `Source` share one `timestamp`/`counter` array set, i.e. one sample rate per source. Mixing sensors with different data rates on different channels of the same STU/STH combination isn't representable — would likely need a per-channel rate/timestamp. Different *sources* may have different rates.
 
 ## Development
 

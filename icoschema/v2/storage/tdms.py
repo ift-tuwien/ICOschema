@@ -128,24 +128,40 @@ def _worst(candidates: list[generated.QualityChannel | None]) -> generated.Quali
     return min(usable, key=_mean_quality) if usable else None
 
 
-def _file_quality(tdms: Any, raw_count: int) -> tuple[generated.QualityChannel | None, Any | None]:
-    """`(quality, group it came from)` of a single-source file: the `system`
-    group's, else the worst of the other groups' (one per raw channel)."""
+def file_quality_channel(
+    tdms: Any, raw_count: int
+) -> tuple[Any | None, generated.QualityChannel | None, Any | None]:
+    """`(channel, quality, group it came from)` of a single-source file: the
+    `system` group's, else the worst of the other groups' (one per raw
+    channel). `channel` is the TDMS channel `quality` was read from (`None`
+    when there is no usable quality)."""
     groups = {group.name: group for group in tdms.groups}
     system = groups.get(SYSTEM_GROUP)
     if system is not None and QUALITY_CHANNEL in system:
-        return _quality(system[QUALITY_CHANNEL]), system
+        channel = system[QUALITY_CHANNEL]
+        quality = _quality(channel)
+        return (channel if quality is not None else None), quality, system
     holders = [g for g in groups.values() if g.name != RAW_GROUP and QUALITY_CHANNEL in g]
     if not holders:
-        return None, None
+        return None, None, None
     if len(holders) != raw_count:
         warnings.warn(
             f"{len(holders)} groups hold {QUALITY_CHANNEL} but {RAW_GROUP} has {raw_count} channel(s); "
             "signal loss is assumed 0",
-            stacklevel=4,
+            stacklevel=5,
         )
-        return None, None
-    return _worst([_quality(group[QUALITY_CHANNEL]) for group in holders]), None
+        return None, None, None
+    candidates = [(group[QUALITY_CHANNEL], _quality(group[QUALITY_CHANNEL])) for group in holders]
+    worst = _worst([quality for _channel, quality in candidates])
+    channel = next((channel for channel, quality in candidates if worst is not None and quality is worst), None)
+    return channel, worst, None
+
+
+def _file_quality(tdms: Any, raw_count: int) -> tuple[generated.QualityChannel | None, Any | None]:
+    """`(quality, group it came from)` of a single-source file: the `system`
+    group's, else the worst of the other groups' (one per raw channel)."""
+    _channel, quality, group = file_quality_channel(tdms, raw_count)
+    return quality, group
 
 
 def _split_by_stu(tdms: Any, channels: list[Any]) -> dict[str, list[Any]] | None:
@@ -177,9 +193,9 @@ class _Read:
         self.fs, self.columns, self.rows, self.start_time = fs, columns, rows, start_time
 
 
-def _read_channels(path: str, where: str, channels: list[Any]) -> _Read:
-    """Reads waveform `channels` (all of one STU) that must agree on
-    `wf_increment` and length. `where` names them in error messages."""
+def _rate(path: str, where: str, channels: list[Any]) -> float:
+    """The sampling frequency of waveform `channels` (all of one STU), which
+    must be at most `MAX_CHANNELS` and agree on `wf_increment`."""
     if len(channels) > MAX_CHANNELS:
         raise ValueError(f"{path}: {len(channels)} channels in {where!r}, at most {MAX_CHANNELS} are supported")
     increments = []
@@ -190,7 +206,30 @@ def _read_channels(path: str, where: str, channels: list[Any]) -> _Read:
         increments.append(float(increment))
     if not np.allclose(increments, increments[0], rtol=1e-9):
         raise ValueError(f"{path}: {where!r} channels have different wf_increment values {increments}")
-    fs = 1.0 / increments[0]
+    return 1.0 / increments[0]
+
+
+def _start_time(channel: Any) -> str | None:
+    """The channel's `wf_start_time` plus its `wf_start_offset`, as ISO text (microseconds)."""
+    start = channel.properties.get("wf_start_time")
+    if start is None:
+        return None
+    if hasattr(start, "to_datetime64"):
+        # tdmspy truncates; a TDMS timestamp's binary fraction rarely lands exactly on a microsecond (a time
+        # written as ...342295 us reads back as ...342294.99999 us), so round the exact ns value instead.
+        begin = (start.to_datetime64("ns") + np.timedelta64(500, "ns")).astype("datetime64[us]")
+    else:
+        begin = np.datetime64(start, "us")
+    offset = channel.properties.get("wf_start_offset")
+    if offset is not None and float(offset) != 0.0:
+        begin = begin + np.timedelta64(round(float(offset) * 1e6), "us")
+    return str(np.datetime_as_string(begin, unit="us"))
+
+
+def _read_channels(path: str, where: str, channels: list[Any]) -> _Read:
+    """Reads waveform `channels` (all of one STU) that must agree on
+    `wf_increment` and length. `where` names them in error messages."""
+    fs = _rate(path, where, channels)
 
     data = [np.asarray(channel.read()) for channel in channels]
     lengths = [len(values) for values in data]
@@ -200,21 +239,21 @@ def _read_channels(path: str, where: str, channels: list[Any]) -> _Read:
     if rows == 0:
         raise ValueError(f"{path}: the {where!r} channels hold no data")
     columns = [values.astype(np.float64).tolist() for values in data]
+    return _Read(fs, columns, rows, _start_time(channels[0]))
 
-    start = channels[0].properties.get("wf_start_time")
-    start_time = None
-    if start is not None:
-        if hasattr(start, "to_datetime64"):
-            # tdmspy truncates; a TDMS timestamp's binary fraction rarely lands exactly on a microsecond (a time
-            # written as ...342295 us reads back as ...342294.99999 us), so round the exact ns value instead.
-            begin = (start.to_datetime64("ns") + np.timedelta64(500, "ns")).astype("datetime64[us]")
-        else:
-            begin = np.datetime64(start, "us")
-        offset = channels[0].properties.get("wf_start_offset")
-        if offset is not None and float(offset) != 0.0:
-            begin = begin + np.timedelta64(round(float(offset) * 1e6), "us")
-        start_time = str(np.datetime_as_string(begin, unit="us"))
-    return _Read(fs, columns, rows, start_time)
+
+def channel_layout(path: str, where: str, channels: list[Any]) -> tuple[float, int, str | None]:
+    """`(sampling frequency, rows, start time)` of waveform `channels` (all of
+    one STU) as `_read_channels` finds them, from the file's index only (no
+    value is read): the same checks, with the lengths the index states."""
+    fs = _rate(path, where, channels)
+    lengths = [len(channel) for channel in channels]
+    if len(set(lengths)) != 1:
+        raise ValueError(f"{path}: {where!r} channels have different lengths {lengths}")
+    rows = lengths[0]
+    if rows == 0:
+        raise ValueError(f"{path}: the {where!r} channels hold no data")
+    return fs, rows, _start_time(channels[0])
 
 
 def _source(
@@ -334,15 +373,29 @@ def _format_version(tdms: Any, path: str) -> str | None:
     return version
 
 
+def open_file(path: str) -> Any:
+    """The `tdmspy` file at `path`: its structure, no channel values are read
+    (`channel.read(start, stop)` reads them). Raises `ValueError` for a file
+    that is not valid TDMS."""
+    try:
+        return tdmspy.read(path)
+    except tdmspy.TdmsFormatError as error:
+        raise ValueError(f"{path}: {error}") from error
+
+
+def format_version(tdms: Any, path: str) -> str:
+    """The format version of the opened file `tdms` (`LEGACY_VERSION` for a
+    file without one); raises `ValueError` for one this reader doesn't know."""
+    version = _format_version(tdms, path)
+    return LEGACY_VERSION if version is None else version
+
+
 def load(path: str) -> tuple[generated.Recording, str]:
     """The recording in the TDMS file at `path` and the format version it was
     read as (`LEGACY_VERSION` for a file without one). Raises `ValueError` for
     a file without a usable `rawdata` group or with an unknown format
     version."""
-    try:
-        tdms = tdmspy.read(path)
-    except tdmspy.TdmsFormatError as error:
-        raise ValueError(f"{path}: {error}") from error
+    tdms = open_file(path)
     version = _format_version(tdms, path)
     if version is None:
         return _load_recording_legacy(path, tdms), LEGACY_VERSION

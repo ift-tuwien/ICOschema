@@ -199,6 +199,8 @@ def stored_scalings_of(path: str, bundle: v1.DatasetBundle) -> dict[str, list[Sc
     import h5py
     import numpy as np
 
+    from icoschema._safety import open_hdf5
+
     result: dict[str, list[Scaling]] = {}
 
     def read(group: h5py.Group, source: str) -> None:
@@ -209,7 +211,7 @@ def stored_scalings_of(path: str, bundle: v1.DatasetBundle) -> dict[str, list[Sc
         if "scaling_factor" in names and "offset" in names:
             result[source] = [(float(row["scaling_factor"]), float(row["offset"])) for row in rows]
 
-    with h5py.File(path, "r") as f:
+    with open_hdf5(path, "r") as f:
         if "sources" in f.attrs and "sources" in f:
             for name in np.atleast_1d(f.attrs["sources"]):
                 key = name.decode() if isinstance(name, bytes) else str(name)
@@ -236,25 +238,34 @@ def extras_of(path: str, bundle: v1.DatasetBundle) -> Any:
     - a `sensors` table that has columns version 2 has no place for (e.g. `channel_number`) is kept as
       `sensors__original` next to the new one.
     """
-    import h5py
 
+    from icoschema._safety import open_hdf5
+
+    from .v2.storage import hdf5 as storage2
+
+    with open_hdf5(path, "r") as f:
+        layout = v1_layout(f, tuple(str(name) for name in bundle.recording.sources))
+        return storage2.extras_of(f, layout, set(bundle.computations), {str(step.node) for step in bundle.steps})
+
+
+def v1_layout(f: Any, source_names: tuple[str, ...]) -> Any:
+    """Where the open schema version 1 HDF5 file `f` keeps what version 1 models, as the `Layout` of schema
+    version 2 that `extras_of` uses (`source_names`: the names of its sources)."""
     from .v1.storage import hdf5 as storage1
     from .v2.storage import hdf5 as storage2
 
     def text(value: Any) -> str:
         return value.decode() if isinstance(value, bytes) else str(value)
 
-    with h5py.File(path, "r") as f:
-        layout = storage2.Layout(
-            table_name=text(f.attrs["primary_table"]) if "primary_table" in f.attrs else "acceleration",
-            multiple="sources" in f.attrs and "sources" in f,
-            source_names=tuple(str(name) for name in bundle.recording.sources),
-            preprocessed_name=text(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else "preprocessed",
-            known_primary_attrs=frozenset(storage1._KNOWN_PRIMARY_ATTRS | {"Sensor_Range"}),
-            known_sensor_columns=frozenset(name for name, _ in storage1._SENSOR_DTYPE)
-            | frozenset(name for name, _ in storage2._SENSOR_DTYPE),
-        )
-        return storage2.extras_of(f, layout, set(bundle.computations), {str(step.node) for step in bundle.steps})
+    return storage2.Layout(
+        table_name=text(f.attrs["primary_table"]) if "primary_table" in f.attrs else "acceleration",
+        multiple="sources" in f.attrs and "sources" in f,
+        source_names=source_names,
+        preprocessed_name=text(f.attrs["preprocessed_table"]) if "preprocessed_table" in f.attrs else "preprocessed",
+        known_primary_attrs=frozenset(storage1._KNOWN_PRIMARY_ATTRS | {"Sensor_Range"}),
+        known_sensor_columns=frozenset(name for name, _ in storage1._SENSOR_DTYPE)
+        | frozenset(name for name, _ in storage2._SENSOR_DTYPE),
+    )
 
 
 def file_as_v2(path: str) -> v2.DatasetBundle:
@@ -274,3 +285,133 @@ def convert_file(source: str, destination: str) -> None:
     version 2 HDF5 file (format 2.0). See `extras_of` for what is
     carried along besides the recording."""
     file_as_v2(source).to_hdf5(destination)
+
+
+# ── headers and lazy arrays (`icoschema.read_header`, `icoschema.open_arrays`) ──
+
+
+def _channel_header_v1_to_v2(channel: v1.ChannelHeader, ctx: _Context) -> v2.ChannelHeader:
+    """A v1 channel header as the v2 one `v1_to_v2` would give: the same rules for the conversion."""
+    sensor = channel.sensor
+    if channel.conversion.kind == "linear":
+        compensation: g1.Compensation = g1.LinearConversion(
+            order=0, gain=channel.conversion.gain, offset=channel.conversion.offset
+        )
+    else:
+        compensation = g1.NoConversion(order=0)
+    metadata = g1.ChannelMetadata(
+        sensor=g1.Sensor(
+            sensor_id=sensor.sensor_id,
+            sensor_type=sensor.sensor_type,
+            name=sensor.name,
+            unit=sensor.unit,
+            dimension=sensor.dimension,
+            phys_min=sensor.phys_min,
+            phys_max=sensor.phys_max,
+            volt_min=sensor.volt_min,
+            volt_max=sensor.volt_max,
+        ),
+        compensations=[compensation],
+    )
+    conversion = _migrate_conversion(metadata, ctx)
+    return v2.ChannelHeader(
+        slot=channel.slot,
+        column=channel.column,
+        sensor=v2.SensorHeader(
+            sensor_id=sensor.sensor_id,
+            sensor_type=sensor.sensor_type,
+            name=sensor.name,
+            unit=sensor.unit,
+            dimension=sensor.dimension,
+        ),
+        conversion=v2.ConversionHeader("linear", float(conversion.gain), float(conversion.offset)),
+    )
+
+
+def _source_header_v1_to_v2(source: v1.SourceHeader) -> v2.SourceHeader:
+    scalings = [channel.stored_scaling for channel in source.channels]
+    stored = (
+        {source.name: [scaling for scaling in scalings if scaling is not None]}
+        if scalings and all(scaling is not None for scaling in scalings)
+        else {}
+    )
+    ctx = _Context(stored=stored, source=source.name)
+    channels = []
+    for position, channel in enumerate(source.channels):
+        ctx.slot = position
+        channels.append(_channel_header_v1_to_v2(channel, ctx))
+    quality = source.quality
+    preprocessed = source.preprocessed
+    return v2.SourceHeader(
+        name=source.name,
+        row_count=source.row_count,
+        has_counter=source.has_counter,
+        channels=tuple(channels),
+        start_time=source.start_time,
+        stu_mac=source.stu_id,
+        sth_mac=source.sth_id,
+        sampling_frequency=source.sampling_frequency,
+        adc_reference_voltage=source.adc_reference_voltage,
+        adc_prescaler=source.adc_prescaler,
+        adc_acquisition_time=source.adc_acquisition_time,
+        adc_oversample_rate=source.adc_oversample_rate,
+        pre_metadata=source.pre_metadata,
+        post_metadata=source.post_metadata,
+        additional_data=source.additional_data,
+        quality=None if quality is None else v2.QualityHeader(quality.length, quality.sampling_frequency),
+        preprocessed=None
+        if preprocessed is None
+        else v2.PreprocessedHeader(
+            row_count=preprocessed.row_count,
+            channels=preprocessed.channels,
+            channel_sampling_frequency=preprocessed.channel_sampling_frequency,
+            sampling_frequency_source=preprocessed.sampling_frequency_source,
+            fill_method=preprocessed.fill_method,
+            producer=preprocessed.producer,
+        ),
+    )
+
+
+def _same_fields(target: Callable[..., Any], value: Any) -> Any:
+    """`value` (a flat header dataclass of v1) as the v2 class `target` with the same fields."""
+    return target(**{f.name: getattr(value, f.name) for f in dataclasses.fields(value)})
+
+
+def header_v1_to_v2(header: v1.FileHeader) -> v2.FileHeader:
+    """The header of a schema version 1 file (`icoschema.v1.read_header`) as the header of schema version 2, by
+    the rules of `v1_to_v2` (stored scalings included): what `icoschema.read(path)` would say about the file,
+    without its samples. `format_version` and `schema_version` stay those of the file."""
+    return v2.FileHeader(
+        path=header.path,
+        file_size=header.file_size,
+        file_format=header.file_format,
+        format_version=header.format_version,
+        schema_version=header.schema_version,
+        provenance=_same_fields(v2.ProvenanceHeader, header.provenance),
+        sources=tuple(_source_header_v1_to_v2(source) for source in header.sources),
+        computations=tuple(_same_fields(v2.DatasetHeader, item) for item in header.computations),
+        steps=tuple(_same_fields(v2.StepHeader, item) for item in header.steps),
+        pictures=tuple(_same_fields(v2.PictureHeader, item) for item in header.pictures),
+        files=tuple(_same_fields(v2.EmbeddedFileHeader, item) for item in header.files),
+        preserved_nodes=header.preserved_nodes,
+        skipped_attributes=header.skipped_attributes,
+    )
+
+
+def arrays_v1_as_v2(arrays: v1.ArrayFile) -> v2.ArrayFile:
+    """The open schema version 1 file `arrays` (`icoschema.v1.open_arrays`) with the header of schema version 2
+    (`header_v1_to_v2`). The values are not changed (a migration never changes them), so the readers are those
+    of `arrays`; closing the result closes it."""
+    header = header_v1_to_v2(arrays.header)
+    sources: dict[str, v2.ArraySource] = {}
+    for name, source in arrays.sources.items():
+        source_header = header.source(name)
+        table = None
+        if source.preprocessed is not None and source_header.preprocessed is not None:
+            table = v2.ArrayTable(source_header.preprocessed, source.preprocessed.column_reader)
+        sources[name] = v2.ArraySource(source_header, source.column_reader, source.quality_reader, table)
+    computations = {
+        computation.key: v2.ArrayDataset(computation, arrays.computations[computation.key].dataset)
+        for computation in header.computations
+    }
+    return v2.ArrayFile(header, sources, computations, on_close=arrays.close)

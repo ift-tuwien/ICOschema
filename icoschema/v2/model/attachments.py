@@ -56,3 +56,6 @@ class EmbeddedFileInfo:
     size: int
     mime: str
     original_name: str
+    legacy: bool = False
+    """`True` for a file the data acquisition stored under `/embedded_files/`; saving the file with
+    `DatasetBundle.to_hdf5` or `icoschema.convert` moves it to `/files/`."""

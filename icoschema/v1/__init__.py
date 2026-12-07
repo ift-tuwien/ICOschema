@@ -17,6 +17,20 @@ The names here are the objects defined in its submodules, not copies. The file f
 """
 
 from .model.dataset_bundle import DatasetBundle
+from .model.header import (
+    ChannelHeader,
+    ConversionHeader,
+    DatasetHeader,
+    EmbeddedFileHeader,
+    FileHeader,
+    PictureHeader,
+    PreprocessedHeader,
+    ProvenanceHeader,
+    QualityHeader,
+    SensorHeader,
+    SourceHeader,
+    StepHeader,
+)
 from .model.preprocessed_recording import PreprocessedRecording
 from .model.recording import Recording
 from .model.source import Source
@@ -44,6 +58,14 @@ from .storage.hdf5 import (
     readable_versions,
     writable_versions,
 )
+from .storage.lazy import (
+    ArrayDataset,
+    ArrayFile,
+    ArraySource,
+    ArrayTable,
+    open_arrays,
+    read_header,
+)
 
 
 def hdf5_format_versions(*, writable: bool = False) -> tuple[str, ...]:
@@ -53,27 +75,45 @@ def hdf5_format_versions(*, writable: bool = False) -> tuple[str, ...]:
 
 
 __all__ = [
+    "ArrayDataset",
+    "ArrayFile",
+    "ArraySource",
+    "ArrayTable",
+    "ChannelHeader",
     "ChannelMetadata",
     "Compensation",
     "ComputationStatus",
     "ComputationStep",
     "Conversion",
+    "ConversionHeader",
     "DatasetBundle",
+    "DatasetHeader",
     "DerivedDataset",
+    "EmbeddedFileHeader",
+    "FileHeader",
     "FormatVersion",
     "FrequencyCompensation",
     "HardwareMetadata",
     "LinearConversion",
     "NoConversion",
+    "PictureHeader",
     "PolynomialConversion",
+    "PreprocessedHeader",
     "PreprocessedRecording",
     "Provenance",
+    "ProvenanceHeader",
     "QualityChannel",
+    "QualityHeader",
     "Recording",
     "RecordingData",
     "RecordingMetadata",
     "SamplingFrequencySource",
     "Sensor",
+    "SensorHeader",
     "Source",
+    "SourceHeader",
+    "StepHeader",
     "hdf5_format_versions",
+    "open_arrays",
+    "read_header",
 ]

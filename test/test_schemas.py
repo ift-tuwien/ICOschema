@@ -43,7 +43,26 @@ def test_the_latest_is_a_registered_version() -> None:
     assert _schemas.LATEST in VERSIONS
 
 
-VERSION_NEUTRAL = {"read", "schema_version_of_file"}  # defined once for all versions, not by the latest
+# defined once for all versions, not by the latest
+VERSION_NEUTRAL = {
+    "read",
+    "schema_version_of_file",
+    "read_header",
+    "open_arrays",
+    "list_tree",
+    "TreeNode",
+    "TreeListing",
+    "NodeValues",
+    "read_node",
+    "convert",
+    "compact",
+    "Limits",
+    "FileBusyError",
+    "GapReport",
+    "UnsafeFileError",
+    "default_limits",
+    "set_default_limits",
+}
 
 
 def test_the_top_level_names_are_those_of_the_latest_schema_version() -> None:
@@ -73,7 +92,7 @@ def _imports(path: Path):
 @pytest.mark.parametrize("version", VERSIONS)
 def test_a_schema_version_only_imports_itself_relatively(version: int) -> None:
     root = PACKAGE_DIR / f"v{version}"
-    allowed_absolute = {"icoschema._version"}  # version-neutral
+    allowed_absolute = {"icoschema._version", "icoschema._safety", "icoschema._durable", "icoschema._grid"}  # version-neutral
     problems = []
     for path in root.rglob("*.py"):
         depth = len(

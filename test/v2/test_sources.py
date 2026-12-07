@@ -214,15 +214,15 @@ def test_preprocessed_needs_an_unambiguous_source_that_fits():
         bundle.with_preprocessed(_table(4, 1.0))
     with pytest.raises(ValueError, match="not 'b'"):
         bundle.with_preprocessed(_table(4, 1.0, "a"), source="b")
-    with pytest.raises(ValueError, match="no such source"):
+    with pytest.raises(KeyError, match="no such source"):
         bundle.with_preprocessed(_table(4, 1.0), source="nope")
     with pytest.raises(ValueError, match="rows"):  # b's grid has 5 rows, not 4
         bundle.with_preprocessed(_table(4, 1.0), source="b")
     with pytest.raises(ValueError, match="several sources|2 sources"):
         _ = bundle.preprocessed
-    with pytest.raises(ValueError, match="no such source"):
+    with pytest.raises(KeyError, match="no such source"):
         bundle.preprocessed_for("nope")
-    with pytest.raises(ValueError, match="no preprocessed table"):
+    with pytest.raises(KeyError, match="no preprocessed table"):
         bundle.without_preprocessed("a")
     with pytest.raises(ValueError, match="preprocessed table"):
         _preprocessed_bundle().with_recording(_two_sources())
@@ -347,7 +347,7 @@ def test_source_of_rejects_unknown_and_ambiguous_names():
     for name in ("nope", "preprocessed:nope", "preprocessed"):
         with pytest.raises(ValueError):
             bundle.source_of(name)
-    with pytest.raises(ValueError, match="no such source"):
+    with pytest.raises(KeyError, match="no such source"):
         bundle.computations_for_source("nope")
 
 
