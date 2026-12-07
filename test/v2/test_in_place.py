@@ -706,13 +706,14 @@ _KILLED_WRITER = textwrap.dedent(
 )
 
 
-@pytest.mark.skipif(not hasattr(signal, "SIGKILL"), reason="needs SIGKILL")
+@pytest.mark.skipif(sys.platform == "win32", reason="needs SIGKILL")
 def test_a_killed_writer_leaves_a_readable_file(tmp_path: Path) -> None:
     path = copy(tmp_path, PACKETS)
     result = subprocess.run(
         [sys.executable, "-c", _KILLED_WRITER, path], env={**os.environ}, capture_output=True, check=False
     )
-    assert result.returncode == -signal.SIGKILL, result.stderr
+    if sys.platform != "win32":  # for mypy: signal.SIGKILL is not defined there
+        assert result.returncode == -signal.SIGKILL, result.stderr
     with h5py.File(path, "r") as f:
         assert STAGING_GROUP in f  # the killed write left its staging group, and nothing in /computations/
 

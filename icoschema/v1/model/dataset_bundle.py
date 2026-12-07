@@ -33,6 +33,8 @@ import math
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from icoschema._safety import read_head
+
 from ..schema.generated import dataset as generated
 from ..schema.generated.dataset import ComputationStep, DerivedDataset
 from .preprocessed_recording import PreprocessedRecording
@@ -148,8 +150,7 @@ class DatasetBundle(generated.DatasetBundle):
     def from_file(cls, path: str) -> DatasetBundle:
         """Load a DatasetBundle from an HDF5 or TDMS file, told apart by the
         file's first bytes (not its name)."""
-        with open(path, "rb") as f:
-            head = f.read(8)
+        head = read_head(path)
         if head.startswith(TDMS_SIGNATURE):
             return cls.from_tdms(path)
         if head == HDF5_SIGNATURE:

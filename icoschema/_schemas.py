@@ -12,7 +12,6 @@ as it is what picks the version to read a file with.
 """
 
 import importlib
-from pathlib import Path
 from types import ModuleType
 
 # The schema versions of this package: add the new one here (and nothing else about it).
@@ -54,8 +53,9 @@ def file_schema_version(path: str) -> int:
     """The schema version of the HDF5 or TDMS file at `path`, told by the file's first bytes and its
     `icoschema_format_version`, without reading anything else. Raises `ValueError` for another kind of file or
     for a schema version this package doesn't have."""
-    with Path(path).open("rb") as file:
-        head = file.read(8)
+    from icoschema._safety import read_head
+
+    head = read_head(path)
     if head == _HDF5_SIGNATURE:
         from icoschema._safety import _open_unlocked
 

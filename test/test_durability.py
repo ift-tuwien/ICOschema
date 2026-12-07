@@ -14,6 +14,8 @@ from icoschema import _convert, _durable, v2
 
 ROOT = Path(__file__).resolve().parent
 PACKETS = ROOT / "v2" / "data" / "hdf5_2.0_3ch.hdf5"
+# Windows can't sync a directory (see `fsync_directory`)
+DIRECTORY_SYNC = [] if os.name == "nt" else ["fsync directory"]
 
 
 @pytest.fixture
@@ -46,7 +48,7 @@ def test_convert_syncs_the_file_before_it_publishes_it_and_the_directory_after(t
     destination = tmp_path / "out.hdf5"
     icoschema.convert(PACKETS, destination)
     inode = os.stat(destination).st_ino
-    assert events == [f"fsync file {inode}", f"link {inode}", "fsync directory"]
+    assert events == [f"fsync file {inode}", f"link {inode}", *DIRECTORY_SYNC]
 
 
 def test_convert_without_hard_links_renames_after_the_sync(tmp_path: Path, events: list[str], monkeypatch) -> None:
@@ -57,7 +59,7 @@ def test_convert_without_hard_links_renames_after_the_sync(tmp_path: Path, event
     destination = tmp_path / "out.hdf5"
     icoschema.convert(PACKETS, destination)
     inode = os.stat(destination).st_ino
-    assert events == [f"fsync file {inode}", f"rename {inode}", "fsync directory"]
+    assert events == [f"fsync file {inode}", f"rename {inode}", *DIRECTORY_SYNC]
 
 
 def test_compact_syncs_the_file_before_the_replace_and_the_directory_after(tmp_path: Path, events: list[str]) -> None:
@@ -65,9 +67,10 @@ def test_compact_syncs_the_file_before_the_replace_and_the_directory_after(tmp_p
     shutil.copy(PACKETS, path)
     icoschema.compact(path)
     inode = os.stat(path).st_ino
-    assert events == [f"fsync file {inode}", f"replace {inode}", "fsync directory"]
+    assert events == [f"fsync file {inode}", f"replace {inode}", *DIRECTORY_SYNC]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows can't replace an open file, so compact closes it first")
 def test_compact_keeps_the_old_file_locked_until_it_is_replaced(tmp_path: Path, monkeypatch) -> None:
     """An in-place write that came between the conversion and the replace would be lost: it can't start."""
     path = tmp_path / "file.hdf5"

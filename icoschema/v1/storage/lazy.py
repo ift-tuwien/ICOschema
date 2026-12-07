@@ -49,6 +49,7 @@ from icoschema._safety import (
     Limits,
     default_limits,
     open_hdf5,
+    read_head,
 )
 from icoschema._version import software_id
 
@@ -138,8 +139,7 @@ def attributes_of(attrs: CappedAttributes, max_attributes: int | None = None) ->
 
 
 def _file_kind(path: str) -> Literal["hdf5", "tdms"]:
-    with open(path, "rb") as file:
-        head = file.read(8)
+    head = read_head(path)
     if head == _HDF5_SIGNATURE:
         return "hdf5"
     if head.startswith(_TDMS_SIGNATURE):

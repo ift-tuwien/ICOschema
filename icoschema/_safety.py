@@ -60,7 +60,22 @@ _BUSY_MESSAGES = ("unable to lock file", "already open")
 
 def _busy(error: OSError) -> bool:
     text = str(error).lower()
-    return not isinstance(error, FileNotFoundError | PermissionError) and any(m in text for m in _BUSY_MESSAGES)
+    # Windows reports a lock held by another process (ERROR_LOCK_VIOLATION, 33) as a `PermissionError`
+    if isinstance(error, PermissionError) and "getlasterror() = 33" not in text:
+        return False
+    return not isinstance(error, FileNotFoundError) and any(m in text for m in _BUSY_MESSAGES)
+
+
+def read_head(path: str | os.PathLike[str]) -> bytes:
+    """The first 8 bytes of the file at `path`, which tell its kind. On Windows the file locks are mandatory, so
+    the read of a file that another process is writing is refused: a `FileBusyError`, as on other systems."""
+    with open(path, "rb") as file:  # no permission to read the file is an error here, not in `read`
+        try:
+            return file.read(8)
+        except PermissionError as error:
+            if os.name != "nt":
+                raise
+            raise FileBusyError(f"the file is in use (another writer has it open): {error}") from error
 
 
 @dataclasses.dataclass(frozen=True)

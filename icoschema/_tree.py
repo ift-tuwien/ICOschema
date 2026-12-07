@@ -36,7 +36,14 @@ from typing import Any, Literal
 import numpy as np
 
 from . import _schemas
-from ._safety import Limits, Oversized, default_limits, open_hdf5, read_attribute
+from ._safety import (
+    Limits,
+    Oversized,
+    default_limits,
+    open_hdf5,
+    read_attribute,
+    read_head,
+)
 
 NodeKind = Literal["root", "group", "dataset", "channel", "soft_link", "external_link", "datatype"]
 
@@ -481,8 +488,7 @@ def _tdms_listing(path: str, node: str, offset: int, limit: int | None, preview:
 
 
 def _file_kind(path: str) -> Literal["hdf5", "tdms"]:
-    with open(path, "rb") as file:
-        head = file.read(8)
+    head = read_head(path)
     if head == _schemas._HDF5_SIGNATURE:
         return "hdf5"
     if head.startswith(_schemas._TDMS_SIGNATURE):

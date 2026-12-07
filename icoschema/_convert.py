@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from . import _schemas, migrate
 from ._durable import fsync_directory, fsync_file
 from ._lazy import open_arrays
-from ._safety import Limits, default_limits, open_hdf5
+from ._safety import Limits, default_limits, open_hdf5, read_head
 
 if TYPE_CHECKING:
     from .v2 import FileHeader
@@ -167,8 +167,7 @@ def compact(path: str | os.PathLike[str], *, chunk_rows: int = DEFAULT_CHUNK_ROW
     write to the old file in the meantime and have its write lost. The new file is synced to the disk before
     the rename, and the directory after it (except on Windows, see `fsync_directory`)."""
     path = os.fspath(path)
-    with open(path, "rb") as file:
-        head = file.read(8)
+    head = read_head(path)
     if head != _schemas._HDF5_SIGNATURE or _schemas.file_schema_version(path) != _schemas.LATEST:
         raise ValueError(f"{path!r} is not an HDF5 file of schema version {_schemas.LATEST}: convert it instead")
     limits = _limits(limits)
