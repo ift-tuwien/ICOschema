@@ -66,16 +66,37 @@ def _busy(error: OSError) -> bool:
     return not isinstance(error, FileNotFoundError) and any(m in text for m in _BUSY_MESSAGES)
 
 
+_IS_WINDOWS = os.name == "nt"
+_HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
+
+
 def read_head(path: str | os.PathLike[str]) -> bytes:
     """The first 8 bytes of the file at `path`, which tell its kind. On Windows the file locks are mandatory, so
-    the read of a file that another process is writing is refused: a `FileBusyError`, as on other systems."""
+    a plain read of a file that another *process* is writing is refused: a `FileBusyError`, as on other systems.
+    A file that this process itself has open for writing is refused the same way, although HDF5 lets the process
+    open it again (it shares its own open file); that case is answered by opening it with HDF5, which gives the
+    HDF5 signature."""
     with open(path, "rb") as file:  # no permission to read the file is an error here, not in `read`
         try:
             return file.read(8)
         except PermissionError as error:
-            if os.name != "nt":
+            if not _IS_WINDOWS:
                 raise
+            if _opens_here(path):
+                return _HDF5_SIGNATURE
             raise FileBusyError(f"the file is in use (another writer has it open): {error}") from error
+
+
+def _opens_here(path: str | os.PathLike[str]) -> bool:
+    """Whether HDF5 opens the file for reading: true for an HDF5 file this process has open itself, false for one
+    that another process holds, and for a file that is not HDF5"""
+    import h5py
+
+    try:
+        with h5py.File(path, "r"):
+            return True
+    except OSError:
+        return False
 
 
 @dataclasses.dataclass(frozen=True)

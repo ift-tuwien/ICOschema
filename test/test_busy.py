@@ -6,11 +6,13 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from typing import Self
 
 import numpy as np
 import pytest
 
 import icoschema
+from icoschema import _safety
 
 PACKETS = Path(__file__).resolve().parent / "v2" / "data" / "hdf5_2.0_3ch.hdf5"
 
@@ -71,3 +73,38 @@ def test_other_os_errors_stay_what_they_were(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError) as caught:
         icoschema.read_header(tmp_path / "missing.hdf5")
     assert not isinstance(caught.value, icoschema.FileBusyError)
+
+
+class _Locked:
+    """A file whose read is refused as on Windows when a writer holds the mandatory lock"""
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    @staticmethod
+    def read(*_args: object) -> bytes:
+        raise PermissionError(13, "Permission denied")
+
+
+def test_a_head_refused_on_windows_is_answered_by_hdf5_when_this_process_has_the_file_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "f.hdf5"
+    shutil.copy(PACKETS, path)
+    monkeypatch.setattr(_safety, "_IS_WINDOWS", True)
+    monkeypatch.setattr("builtins.open", lambda *_a, **_k: _Locked())
+    assert _safety.read_head(path) == _safety._HDF5_SIGNATURE
+
+
+def test_a_head_refused_on_windows_stays_busy_when_hdf5_cannot_open_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "not_hdf5.bin"
+    path.write_bytes(b"x" * 64)
+    monkeypatch.setattr(_safety, "_IS_WINDOWS", True)
+    monkeypatch.setattr("builtins.open", lambda *_a, **_k: _Locked())
+    with pytest.raises(icoschema.FileBusyError):
+        _safety.read_head(path)

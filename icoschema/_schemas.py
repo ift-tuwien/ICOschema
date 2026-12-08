@@ -14,6 +14,8 @@ as it is what picks the version to read a file with.
 import importlib
 from types import ModuleType
 
+from icoschema._safety import _HDF5_SIGNATURE
+
 # The schema versions of this package: add the new one here (and nothing else about it).
 SCHEMA_MODULES: dict[int, str] = {
     1: "icoschema.v1",
@@ -25,7 +27,6 @@ SCHEMA_MODULES: dict[int, str] = {
 LATEST: int = 2
 
 FORMAT_VERSION_NAME = "icoschema_format_version"
-_HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
 _TDMS_SIGNATURE = b"TDSm"
 
 
