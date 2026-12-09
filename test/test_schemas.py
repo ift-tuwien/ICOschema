@@ -62,6 +62,10 @@ VERSION_NEUTRAL = {
     "UnsafeFileError",
     "default_limits",
     "set_default_limits",
+    "extract_index",
+    "strip_attachments",
+    "INDEX_SCHEMA_VERSION",
+    "IndexTooLargeError",
 }
 
 
