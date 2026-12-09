@@ -32,6 +32,10 @@ Without loading the samples (for long recordings, see doc/lazy-access.md):
 These (and `convert`, the attachment functions and the in-place writers) refuse an HDF5 file with a node whose
 values or target are outside the file (`icoschema.UnsafeFileError`), and read within `icoschema.Limits`.
 
+A small description for listing and searching, without images and embedded files (see doc/index.md):
+
+    index = icoschema.extract_index("any_file.hdf5")    # a dict for json.dumps: sources, metadata, references
+
 Converting a file of any schema version (or TDMS) to the latest one chunk by chunk (see doc/converting.md):
 
     icoschema.convert("old.tdms", "new.hdf5", progress=lambda done, total: ...)
@@ -52,6 +56,12 @@ from icoschema import v1, v2
 # Version-neutral: open a file of any schema version (as the latest one).
 from icoschema._convert import compact, convert
 from icoschema._grid import GapReport
+from icoschema._index import (
+    INDEX_SCHEMA_VERSION,
+    IndexTooLargeError,
+    extract_index,
+    strip_attachments,
+)
 from icoschema._lazy import open_arrays, read_header
 from icoschema._read import read, schema_version_of_file
 from icoschema._safety import (
@@ -91,6 +101,7 @@ from icoschema.v2 import (
 )
 
 __all__ = [
+    "INDEX_SCHEMA_VERSION",
     "ArrayDataset",
     "ArrayFile",
     "ArraySource",
@@ -103,6 +114,7 @@ __all__ = [
     "FileHeader",
     "FormatVersion",
     "GapReport",
+    "IndexTooLargeError",
     "Limits",
     "NodeValues",
     "PreprocessedRecording",
@@ -120,6 +132,7 @@ __all__ = [
     "compact",
     "convert",
     "default_limits",
+    "extract_index",
     "hdf5_format_versions",
     "list_tree",
     "open_arrays",
@@ -131,6 +144,7 @@ __all__ = [
     "remove_step",
     "schema_version_of_file",
     "set_default_limits",
+    "strip_attachments",
     "v1",
     "v2",
 ]
