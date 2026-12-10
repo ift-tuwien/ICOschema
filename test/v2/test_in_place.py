@@ -516,6 +516,48 @@ def test_a_preprocessed_table_is_written_in_pieces_as_a_whole_one_is(tmp_path: P
     assert STAGING_GROUP not in names(pieces)
 
 
+def test_the_rows_grid_takes_every_row_of_a_source_whose_counter_is_inconsistent(tmp_path: Path) -> None:
+    from icoschema.v2 import BundleWriter
+
+    from .test_writer import spec
+
+    path = str(tmp_path / "repeated.hdf5")
+    # packet counter 2 twice: runs of 3, 3, 6, 3, 3 rows, so the counter cannot say what a position is
+    counters = np.repeat([0, 1, 2, 2, 3, 4], 3)
+    index = np.arange(len(counters))
+    with BundleWriter(path, [spec()]) as writer:
+        writer["sth1"].append(index * 315, [(index * (n + 1)).astype(np.float32) for n in range(3)], counters)
+    with v2.open_arrays(path) as arrays:
+        n, channels = arrays.only_source().row_count, arrays.only_source().channels
+        with pytest.raises(ValueError, match="inconsistent rows per packet"):
+            arrays.only_source().grid_length()
+    with pytest.raises(ValueError, match="inconsistent rows per packet"):
+        v2.append_preprocessed_chunks(path, pieces_of(n, channels, 7), **PREPROCESSED_ATTRS)
+    with pytest.raises(ValueError, match="grid must be"):
+        v2.append_preprocessed_chunks(path, pieces_of(n, channels, 7), grid="positions", **PREPROCESSED_ATTRS)  # type: ignore[arg-type]
+
+    assert v2.append_preprocessed_chunks(path, pieces_of(n, channels, 7), grid="rows", **PREPROCESSED_ATTRS) == n
+    with v2.open_arrays(path) as arrays:
+        table = arrays.only_source().preprocessed
+        assert table is not None and len(table) == n == 18
+        assert list(table.timestamp(0, n)) == [j * 1000 for j in range(n)]
+        assert list(table.channel("channel1", 0, n)) == [float(j) for j in range(n)]
+    (described,) = v2.read_header(path).sources
+    assert described.preprocessed is not None and described.preprocessed.row_count == n
+
+    # a whole table is checked against the rows too
+    columns = next(pieces_of(n, channels, n))
+    v2.append_preprocessed(
+        path, timestamp=columns["timestamp"], channels={slot: columns[slot] for slot in channels},
+        grid="rows", overwrite=True, **PREPROCESSED_ATTRS,
+    )
+    with pytest.raises(ValueError, match="rows"):
+        v2.append_preprocessed(
+            path, timestamp=columns["timestamp"][:-1], channels={slot: columns[slot][:-1] for slot in channels},
+            grid="rows", overwrite=True, **PREPROCESSED_ATTRS,
+        )
+
+
 def test_pieces_that_do_not_fit_write_nothing(tmp_path: Path) -> None:
     path = copy(tmp_path, WAVEFORM)
     with v2.open_arrays(path) as arrays:

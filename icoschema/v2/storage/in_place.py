@@ -35,6 +35,7 @@ import os
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from typing import Literal
 
 import h5py
 import numpy as np
@@ -525,6 +526,7 @@ def append_preprocessed(
     producer: str,
     source: str | None = None,
     overwrite: bool = False,
+    grid: Literal["counter", "rows"] = "counter",
 ) -> None:
     """Write the preprocessed table of `source` (default: the only source) to the file at `path`, in place:
     `timestamp` (microseconds, stored as `<u8`) and `channels` (by slot, `{"channel1": ..., ...}`, stored as
@@ -535,7 +537,8 @@ def append_preprocessed(
     row per grid position, the source's channels and no others, a positive finite `channel_sampling_frequency`),
     for a `sampling_frequency_source` that isn't one of `SamplingFrequencySource`, for an unknown source or a
     file with several and none named, or if the source has a table already (unless `overwrite`: the steps that
-    were computed from the old table are not touched). See `append_preprocessed_chunks` to write it in pieces."""
+    were computed from the old table are not touched). `grid` says what a position is, see `_grid_length`. See
+    `append_preprocessed_chunks` to write it in pieces."""
     columns = {"timestamp": np.asarray(timestamp)}
     for slot, values in channels.items():
         if slot not in _CHANNEL_SLOTS:
@@ -543,7 +546,7 @@ def append_preprocessed(
         columns[slot] = np.asarray(values)
     attrs = _preprocessed_attrs(channel_sampling_frequency, sampling_frequency_source, fill_method, producer)
     with _preprocessed_place(path, source, overwrite) as (f, array_source, target, table_name):
-        _check_table(columns, list(array_source.channels), array_source.grid_length())
+        _check_table(columns, list(array_source.channels), _grid_length(array_source, grid))
         _place_table(f, target, table_name, attrs, lambda staged: _write_table(f, staged, columns))
 
 
@@ -557,6 +560,7 @@ def append_preprocessed_chunks(
     producer: str,
     source: str | None = None,
     overwrite: bool = False,
+    grid: Literal["counter", "rows"] = "counter",
 ) -> int:
     """`append_preprocessed` from pieces of rows: each item of `chunks` is a mapping with the columns of some
     rows, `{"timestamp": ..., "channel1": ..., ...}` (the source's channels, no others, all of one length), in
@@ -570,11 +574,24 @@ def append_preprocessed_chunks(
     attrs = _preprocessed_attrs(channel_sampling_frequency, sampling_frequency_source, fill_method, producer)
     with _preprocessed_place(path, source, overwrite) as (f, array_source, target, table_name):
         raw = list(array_source.channels)
-        grid_length = array_source.grid_length()
+        grid_length = _grid_length(array_source, grid)
         if grid_length == 0:
             raise ValueError("the source has no rows to preprocess")
         _place_table(f, target, table_name, attrs, lambda staged: _write_chunks(f, staged, chunks, raw, grid_length))
     return grid_length
+
+
+def _grid_length(array_source: ArraySource, grid: str) -> int:
+    """The rows a preprocessed table must have. `grid="counter"`: one per position of the gap-free grid the packet
+    counter gives (`ArraySource.grid_length()`; raises `ValueError` when the counter is not consistent). `grid="rows"`:
+    one per row, every row being the next sample and nothing standing for a lost packet; for a recording whose counter
+    cannot be trusted, which the counter mode refuses. Such a table is read with `open_arrays` and `read_header`;
+    `ArraySource.sample_index` and `filled_mask` still follow the counter."""
+    if grid == "rows":
+        return int(array_source.row_count)
+    if grid == "counter":
+        return array_source.grid_length()
+    raise ValueError(f"grid must be 'counter' or 'rows', not {grid!r}")
 
 
 def _write_chunks(

@@ -9,8 +9,8 @@ file, from numpy arrays, and leave the rest of it as it is:
 | `append_computation(path, key, values, *, unit, produced_by, produced_at, params, description, source, overwrite=False)` | `/computations/<key>` from a numpy array |
 | `append_computation_chunks(path, key, chunks, *, shape=None, dtype=None, ..., overwrite=False)` | the same from pieces along the first axis; returns the shape |
 | `append_step(path, step, *, step_index=None, overwrite=False)` | `/steps/<node>`; returns the step as written |
-| `append_preprocessed(path, *, timestamp, channels, channel_sampling_frequency, sampling_frequency_source, fill_method, producer, source=None, overwrite=False)` | the preprocessed table of a source |
-| `append_preprocessed_chunks(path, chunks, *, channel_sampling_frequency, sampling_frequency_source, fill_method, producer, source=None, overwrite=False)` | the same from pieces of rows; returns the rows written |
+| `append_preprocessed(path, *, timestamp, channels, channel_sampling_frequency, sampling_frequency_source, fill_method, producer, source=None, overwrite=False, grid="counter")` | the preprocessed table of a source |
+| `append_preprocessed_chunks(path, chunks, *, channel_sampling_frequency, sampling_frequency_source, fill_method, producer, source=None, overwrite=False, grid="counter")` | the same from pieces of rows; returns the rows written |
 | `remove_preprocessed(path, source=None)` | removes the preprocessed table of a source |
 | `remove_computation(path, key)` | removes a computation no step lists |
 | `remove_step(path, node, *, remove_outputs=True)` | removes a step and the computations only it lists |
@@ -96,6 +96,13 @@ the steps that were computed from the old one.
 table is created with the grid length (found first, from the counter) and filled piece by piece in the staging
 group; pieces with more or fewer rows than the grid, with other columns or of unequal lengths raise `ValueError`,
 and like any exception (the iterator's own included) leave the file as it was.
+
+`grid` says what a position of the table is. `"counter"` (the default) is the gap-free grid the packet counter gives,
+as above. `"rows"` makes every row of the source the next sample, with no position for a lost packet: the table has
+`row_count` rows. Use it for a recording whose counter cannot be trusted (two packets with one counter value give runs
+of 3 and 6 rows, and `grid_length()` raises `ValueError: inconsistent rows per packet`), where the counter mode
+refuses to write. The table is read with `open_arrays` and `read_header` as any other; `ArraySource.sample_index()`
+and `filled_mask()` of such a source still follow the counter and keep raising.
 
 `remove_preprocessed` removes the table of a source (by default the only one). When it was the last one, the root
 attribute `preprocessed_table` is removed first, so a kill in between leaves an unknown node, not a file that
