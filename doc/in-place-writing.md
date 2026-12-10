@@ -103,6 +103,10 @@ as above. `"rows"` makes every row of the source the next sample, with no positi
 of 3 and 6 rows, and `grid_length()` raises `ValueError: inconsistent rows per packet`), where the counter mode
 refuses to write. The table is read with `open_arrays` and `read_header` as any other; `ArraySource.sample_index()`
 and `filled_mask()` of such a source still follow the counter and keep raising.
+The full readers (`icoschema.read`, `DatasetBundle.from_hdf5`), `convert` and `compact` accept such a table for a source
+whose counter cannot place its rows (its table has `row_count` rows). A source whose counter is consistent is still
+checked against its gap-free grid, so a rows table of such a source with lost packets (fewer rows than the grid) is
+refused by them; it is read with the lazy readers.
 
 `remove_preprocessed` removes the table of a source (by default the only one). When it was the last one, the root
 attribute `preprocessed_table` is removed first, so a kill in between leaves an unknown node, not a file that

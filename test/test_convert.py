@@ -309,3 +309,28 @@ def test_a_long_recording_is_converted_with_bounded_memory(tmp_path: Path) -> No
             np.testing.assert_array_equal(
                 after.only_source().counter(start, stop), before.only_source().counter(start, stop)
             )
+
+
+def test_convert_and_compact_take_a_file_with_a_rows_grid_table(tmp_path: Path) -> None:
+    from v2.test_in_place import PREPROCESSED_ATTRS, pieces_of
+    from v2.test_writer import spec
+
+    from icoschema.v2 import BundleWriter
+
+    path = str(tmp_path / "repeated.hdf5")
+    counters = np.repeat([0, 1, 2, 2, 3, 4], 3)  # the counter cannot place the rows (runs of 3, 3, 6, 3, 3)
+    index = np.arange(len(counters))
+    with BundleWriter(path, [spec()]) as writer:
+        writer["sth1"].append(index * 315, [(index * (n + 1)).astype(np.float32) for n in range(3)], counters)
+    with v2.open_arrays(path) as arrays:
+        n, channels = arrays.only_source().row_count, arrays.only_source().channels
+    v2.append_preprocessed_chunks(path, pieces_of(n, channels, 7), grid="rows", **PREPROCESSED_ATTRS)
+
+    copy_path = str(tmp_path / "copy.hdf5")
+    icoschema.convert(path, copy_path)
+    icoschema.compact(path)
+    for each in (path, copy_path):
+        with v2.open_arrays(each) as arrays:
+            table = arrays.only_source().preprocessed
+            assert table is not None and len(table) == 18
+            assert list(table.channel("channel1", 0, 18)) == [float(j) for j in range(18)]

@@ -400,10 +400,15 @@ impl DatasetBundle {
     }
 }
 
-/// `preprocessed` must fit `source`: one row per gap-free grid position, the same channels,
-/// columns of equal length and a positive finite sampling frequency.
+/// `preprocessed` must fit `source`: one row per gap-free grid position (a source whose packet counter
+/// is inconsistent has none: its table is the rows grid, `grid="rows"`, one row per raw row), the same
+/// channels, columns of equal length and a positive finite sampling frequency.
 pub fn validate_preprocessed(source: &Source, preprocessed: &g::PreprocessedRecording) -> Result<()> {
-    let grid_length = *source.sample_index()?.last().unwrap() as usize + 1;
+    let grid_length = match source.sample_index() {
+        Ok(index) => *index.last().unwrap() as usize + 1,
+        // the counter cannot place the rows: the table is the rows grid
+        Err(_) => source.timestamps().len(),
+    };
     let channels = |a: &[f64], b: &[f64], c: &[f64]| -> Vec<&'static str> {
         [("channel1", a), ("channel2", b), ("channel3", c)]
             .into_iter()

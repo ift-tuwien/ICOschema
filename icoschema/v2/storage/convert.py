@@ -127,7 +127,10 @@ def check_writable(arrays: ArrayFile) -> None:
         raw = [channel.slot for channel in source.channels]
         if list(table.channels) != raw:
             raise ValueError(f"preprocessed table has channels {list(table.channels)}, but the recording has {raw}")
-        grid_length = arrays[source.name].grid_length()
+        try:
+            grid_length = arrays[source.name].grid_length()
+        except ValueError:  # the counter cannot place the rows: the table is the rows grid (`grid="rows"`)
+            grid_length = source.row_count
         if table.row_count != grid_length:
             raise ValueError(
                 f"preprocessed table of {source.name!r} has {table.row_count} rows, but the recording's gap-free "

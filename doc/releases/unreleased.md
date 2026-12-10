@@ -26,6 +26,13 @@ Everything here is new since 0.4.2; `doc/lazy-access.md` gives the reasons.
   source one row per row, ignoring its packet counter, for a recording whose counter is inconsistent (the default
   `grid="counter"` refuses those).
 
+- A file that has a preprocessed table made with `grid="rows"` can be read (`icoschema.read`,
+  `DatasetBundle.from_hdf5`), converted and compacted. Before, these asked the packet counter for the length of the
+  table and refused the file (`inconsistent rows per packet`). A source whose counter is inconsistent has no gap-free
+  grid, so its table fits with one row per row of the source. A source with a consistent counter is still checked
+  against its gap-free grid (a rows table with fewer rows than that grid is refused by the full readers, `convert`
+  and `compact`). Both implementations (Python and Rust) check this.
+
 ## Changed
 
 - Embedded files and picture sets are one namespace wherever the data acquisition stored them. `list_files` also

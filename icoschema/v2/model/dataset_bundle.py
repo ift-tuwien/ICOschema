@@ -498,8 +498,13 @@ def validate_preprocessed(source: Source, preprocessed: generated.PreprocessedRe
     """Raises `ValueError` unless `preprocessed` fits `source`: one row
     per gap-free grid position (`source.sample_index()[-1] + 1`), the same
     set of channels, every column of equal length, and a positive finite
-    `channel_sampling_frequency`."""
-    grid_length = int(source.sample_index()[-1]) + 1
+    `channel_sampling_frequency`. A source whose packet counter is
+    inconsistent has no such grid; its table is the rows grid
+    (`grid="rows"`), one row per raw row."""
+    try:
+        grid_length = int(source.sample_index()[-1]) + 1
+    except ValueError:
+        grid_length = int(source.timestamps.size)
     raw_channels = [name for name in _CHANNELS if getattr(source, name).size > 0]
     preprocessed_channels = [name for name in _CHANNELS if len(getattr(preprocessed, name)) > 0]
     if preprocessed_channels != raw_channels:

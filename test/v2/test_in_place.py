@@ -17,6 +17,7 @@ import pytest
 import icoschema
 from icoschema import v2
 from icoschema.v2 import ComputationStep, DatasetBundle
+from icoschema.v2.model.dataset_bundle import validate_preprocessed
 from icoschema.v2.storage import in_place
 from icoschema.v2.storage.hdf5 import STAGING_GROUP
 
@@ -556,6 +557,32 @@ def test_the_rows_grid_takes_every_row_of_a_source_whose_counter_is_inconsistent
             path, timestamp=columns["timestamp"][:-1], channels={slot: columns[slot][:-1] for slot in channels},
             grid="rows", overwrite=True, **PREPROCESSED_ATTRS,
         )
+
+
+def test_a_file_with_a_rows_grid_table_is_read_by_the_full_reader(tmp_path: Path) -> None:
+    from icoschema.v2 import BundleWriter
+
+    from .test_writer import spec
+
+    path = str(tmp_path / "repeated.hdf5")
+    counters = np.repeat([0, 1, 2, 2, 3, 4], 3)  # the counter cannot place the rows (runs of 3, 3, 6, 3, 3)
+    index = np.arange(len(counters))
+    with BundleWriter(path, [spec()]) as writer:
+        writer["sth1"].append(index * 315, [(index * (n + 1)).astype(np.float32) for n in range(3)], counters)
+    with v2.open_arrays(path) as arrays:
+        n, channels = arrays.only_source().row_count, arrays.only_source().channels
+    v2.append_preprocessed_chunks(path, pieces_of(n, channels, 7), grid="rows", **PREPROCESSED_ATTRS)
+
+    # the whole-file reader does not ask the counter for the length of the table
+    bundle = DatasetBundle.from_hdf5(path)
+    assert bundle.preprocessed is not None and len(bundle.preprocessed.timestamp) == n == 18
+
+    # a table of the wrong length is still refused
+    short = bundle.preprocessed.__class__(
+        **{**bundle.preprocessed.__dict__, "timestamp": bundle.preprocessed.timestamp[:-1]}
+    )
+    with pytest.raises(ValueError, match="rows"):
+        validate_preprocessed(bundle.recording.sources["sth1"], short)
 
 
 def test_pieces_that_do_not_fit_write_nothing(tmp_path: Path) -> None:
