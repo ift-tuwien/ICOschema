@@ -22,6 +22,10 @@ Everything here is new since 0.4.2; `doc/lazy-access.md` gives the reasons.
   stream in pieces (built under the staging group, so a failure leaves the file as it was) and `iter_file(path,
   name)` reads one in pieces, so a large file is never held in memory.
 
+- `append_preprocessed(grid="rows")` and `append_preprocessed_chunks(grid="rows")`: write the preprocessed table of a
+  source one row per row, ignoring its packet counter, for a recording whose counter is inconsistent (the default
+  `grid="counter"` refuses those).
+
 ## Changed
 
 - Embedded files and picture sets are one namespace wherever the data acquisition stored them. `list_files` also
